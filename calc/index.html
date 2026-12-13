@@ -240,7 +240,7 @@ transform:scale(.98);transition-duration:var(--t-press)}
     <div>
       <nav class="sitenav" id="sitenav" hidden aria-label="網站導覽"><a href="../">首頁</a><a href="../report/">REPORT</a><a href="./" aria-current="page">CALC</a></nav>
       <script>if (/github\.io$/.test(location.hostname) || /[?&]site\b/.test(location.search)) document.getElementById("sitenav").hidden = false;</script>
-      <h1>Jailbreak 交易計算機</h1>
+      <h1>交易計算機</h1>
       <p>輸入庫存，依目前的市場找出對你是 W 的升級或降級：看 Demand、官方標籤、Discord 玩家實際出價、投票中的建議，並避開被 avoid 的道具。</p>
     </div>
     <div class="fresh" id="fresh">讀取資料中…</div>
@@ -252,6 +252,7 @@ transform:scale(.98);transition-duration:var(--t-press)}
     <p class="meta">像在 Discord 交易頻道問 WFL 一樣：貼上交易截圖（拖曳、Ctrl+V 或選檔案）讓 Claude 辨識雙方道具，或手動加入。程式先依 Discord 行情判斷，再請 Claude 引用類似的玩家交易和數字說明理由。</p>
     <p class="meta"><b>計價說明：</b>obtainable 道具（例如 Concept、Volt、Manta，可用遊戲幣買到）的官方價值是遊戲幣售價，換 limited 時玩家大約只算一半，所以這裡的<b>市場價值以官方價值的 50% 計算</b>（標「obtainable 半價」；Roadster、Eclaire 例外，2 台約等於 1 台 1M 的 obtainable，各算 250K）；「官方」欄仍是 jbvalues 的原始數字。類似交易中的價值是交易當時的官方價值，不是現在的價值。
     <b>道具的加減項</b>：玩家實際出價夠多（≥ 10 筆）的道具，市場價值 = 最近玩家出價中位數和模型（Demand、標籤等）各半，例如 HyperOrange Lvl5 現在約 26.85M；
+    玩家出價一般用最近 7 天；官方價最近 7 天變動過的道具，只用最近 12 小時的出價（不到 10 筆再往前補），避免混到變動前的價格。
     出價不夠的道具只用模型估算。用最近 12-08 之後的交易回測，這樣判斷 W／L 和玩家評價一致約 76%，比只用模型（74%）或只用玩家出價（72%）都準。
     <b>填充物不計價</b>：遊戲在雙方價值差太多時會跳 UNBALANCED 擋下交易，玩家會多放沒什麼價值的小道具（通常是 Hyper Lvl1）或兩邊各放一台相同的車，只為了過檢查。
     所以兩邊相同的道具互相抵銷、單件官方價值 ≤ 250K 的道具（標「填充物」）不計價也不算件數，行情資料也用同樣規則分析（回測一致率 75.6% → 76.6%）。</p>
