@@ -273,7 +273,7 @@ transform:scale(.98);transition-duration:var(--t-press)}
 <body>
 <header class="home-hero"><div class="mesh" aria-hidden="true"><div class="skew"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i><i class="b6"></i></div></div><div class="wrap">
 <nav class="sitenav" aria-label="網站導覽"><a href="./" aria-current="page">首頁</a><a href="report/">REPORT</a><a href="calc/">CALC</a></nav>
-<span class="eyebrow tnum">更新於 2026-12-13 18:51</span>
+<span class="eyebrow tnum">更新於 2026-12-13 20:37</span>
 <h1>Jailbreak 交易分析</h1>
 <p class="lead">用 Discord 上玩家的實際交易，對照官方價值：看市場報告了解行情，或用交易計算機算一筆交易是 W、F 還是 L。</p>
 </div></header>
@@ -284,16 +284,16 @@ transform:scale(.98);transition-duration:var(--t-press)}
     <i class="blob" style="width:40%;height:70%;left:-8%;top:-10%;background:#f6a35e;opacity:.6"></i>
     <i class="blob" style="width:38%;height:70%;left:55%;top:-20%;background:#533afd;opacity:.45"></i>
     <i class="blob" style="width:30%;height:60%;left:75%;top:50%;background:#ea2261;opacity:.4"></i>
-    <div class="k" style="left:7%;top:14%"><b>7109</b><span>筆不重複交易</span></div>
+    <div class="k" style="left:7%;top:14%"><b>7493</b><span>筆不重複交易</span></div>
     <div class="k" style="left:7%;top:54%"><b>50%</b><span>玩家與官方一致</span></div>
-    <div class="k" style="left:37%;top:34%"><b>106</b><span>看法明顯不同的道具</span></div>
+    <div class="k" style="left:37%;top:34%"><b>110</b><span>看法明顯不同的道具</span></div>
     <div class="bars"><i style="height:38%;background:#f6a35e"></i><i style="height:62%;background:#c4b5fd"></i><i style="height:48%;background:#533afd"></i><i style="height:84%;background:#533afd"></i><i style="height:56%;background:#ea2261"></i><i style="height:70%;background:#665efd"></i></div>
-    <span class="badge">12-13 18:51</span>
+    <span class="badge">12-13 20:37</span>
   </div>
   <div class="info">
     <span class="avatar" style="background:linear-gradient(135deg,#533afd,#ea2261)">報告</span>
     <div><h2>市場報告：官方價值 vs 玩家看法</h2>
-    <div class="sub tnum">本次買賣建議・道具查詢・官方走勢<br>玩家交易 2026-12-02 ~ 2026-12-12</div></div>
+    <div class="sub tnum">本次買賣建議・道具查詢・官方走勢<br>玩家交易 2026-12-02 ~ 2026-12-13</div></div>
   </div>
 </a>
 
@@ -346,13 +346,21 @@ transform:scale(.98);transition-duration:var(--t-press)}
         pill.style.transform = `translateX(${from.offsetLeft}px) scaleX(${from.offsetWidth / to.offsetWidth})`;
         void pill.offsetWidth;
         requestAnimationFrame(go);
-      } else { pill.style.transition = "none"; go(); void pill.offsetWidth; pill.style.transition = ""; }
+      } else {   // 沒有上一頁的位置：直接放好，不做動畫
+        pill.style.transition = "none";
+        pill.style.transform = `translateX(${to.offsetLeft}px)`;
+        void pill.offsetWidth;
+        pill.style.transition = "";
+      }
     };
     let prev = null;
     try { prev = links.find(l => l.textContent === sessionStorage.getItem("mo-nav-from")); sessionStorage.removeItem("mo-nav-from"); } catch (e) {}
-    const init = () => place(cur, prev !== cur ? prev : null, true);
-    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(init);
-    init();
+    // 先依上一頁的位置滑過來；字型載入完寬度可能改變，再無動畫地對齊一次
+    place(cur, prev !== cur ? prev : null, true);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(() => {
+      if (document.documentElement.classList.contains("mo-leaving")) return;
+      place(links.find(l => l.classList.contains("mo-on")) || cur, null, false);
+    }, 500));
     nav.addEventListener("click", e => {
       const a = e.target.closest("a");
       if (!a || a === cur || e.metaKey || e.ctrlKey || e.shiftKey || e.button || reduce) return;
