@@ -211,11 +211,69 @@ padding:3px 8px;border-radius:6px;font-feature-settings:"tnum";letter-spacing:-.
 font-size:clamp(48px,8vw,84px);line-height:.9;color:#1fbf6a}
 .t-calc .verdict span{font-size:11px;color:#a3a9b4}
 @media (max-width:760px){.tiles{grid-template-columns:minmax(0,1fr)}.home-hero{padding:48px 0 0}.home-hero h1{font-size:34px;letter-spacing:-.8px}}
+
+/* ═══ 動態過渡（Apple-style）：只動 transform／opacity ═══ */
+:root{--ease:cubic-bezier(.28,.11,.32,1);--t-in:.45s;--t-out:.3s;--t-press:.12s}
+@keyframes mo-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes mo-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+
+/* 進場：頁首與卡片由下往上淡入（JS 依序給 --d 延遲） */
+/* fill 用 backwards：動畫結束後不鎖住 transform，懸停上浮與按壓縮放才會生效 */
+.mo-rise{animation:mo-rise var(--t-in) var(--ease) backwards;animation-delay:var(--d,0ms)}
+.mo-pop{animation:mo-pop var(--t-in) var(--ease) backwards;animation-delay:var(--d,0ms)}
+/* 換頁：內容淡出（收合比展開俐落） */
+html.mo-leaving body>*:not(header):not(#to-top){opacity:0;transform:translateY(6px);
+transition:opacity var(--t-out) var(--ease),transform var(--t-out) var(--ease)}
+
+/* 網站導覽：滑動膠囊指示器（顏色、形狀與原本的「目前頁面」完全相同） */
+.sitenav.mo-pill{position:relative;isolation:isolate}
+.sitenav.mo-pill .mo-navpill{position:absolute;left:0;top:3px;bottom:3px;z-index:-1;border-radius:9999px;
+background:var(--primary,#533afd);transform-origin:0 50%;will-change:transform;
+transition:transform var(--t-in) var(--ease)}
+.sitenav.mo-pill a,.sitenav.mo-pill a[aria-current=page]{background:transparent}
+.sitenav.mo-pill a[aria-current=page]:not(.mo-on){color:var(--ink2,#273951)}
+.sitenav.mo-pill a.mo-on,.sitenav.mo-pill a.mo-on:hover{color:#fff;background:transparent}
+
+/* 既有的顏色過渡改用同一條曲線 */
+.toc a,.sitenav a,details>summary,input,select,.seg label,.ib-row,.pick .pr,.chip,.c{
+transition:color var(--t-out) var(--ease),background-color var(--t-out) var(--ease),border-color var(--t-out) var(--ease),
+box-shadow var(--t-out) var(--ease),transform var(--t-out) var(--ease)}
+
+/* 按鈕、膠囊、卡片：懸停如絲綢般上浮（0.45s），離開較俐落（0.3s），按壓 scale(0.98) */
+button:not(#to-top),.btn,.toc a,.sitenav a,details>summary,.kpi,.tile,.trade,.verdict{
+transition:transform var(--t-out) var(--ease),box-shadow var(--t-out) var(--ease),color var(--t-out) var(--ease),
+background-color var(--t-out) var(--ease),border-color var(--t-out) var(--ease)}
+@media (hover:hover){
+  .toc a:hover,button:not(#to-top):not(:disabled):hover,.btn:hover,details>summary:hover{transform:translateY(-1px);transition-duration:var(--t-in)}
+  .kpi:hover,.trade:hover{transform:translateY(-2px);transition-duration:var(--t-in)}
+}
+.toc a:active,.sitenav a:active,button:not(#to-top):not(:disabled):active,.btn:active,details>summary:active,
+.kpi:active,.tile:active .thumb,.trade:active,.ib-row:active,.pick .pr:active,.seg label:active{
+transform:scale(.98);transition-duration:var(--t-press)}
+
+/* 首頁縮圖卡：原本的上浮改用 Apple 曲線 */
+.thumb{transition:transform var(--t-out) var(--ease),box-shadow var(--t-out) var(--ease)}
+.tile:hover .thumb,.tile:focus-visible .thumb{transition-duration:var(--t-in)}
+
+/* 回到頂部：出現 0.45s、消失 0.3s */
+#to-top{transition:opacity var(--t-out) var(--ease),transform var(--t-out) var(--ease),background-color var(--t-out) var(--ease)}
+#to-top.show{transition-duration:var(--t-in)}
+@media (hover:hover){#to-top.show:hover{transform:translateY(-2px)}}
+#to-top.show:active{transform:scale(.98);transition-duration:var(--t-press)}
+
+/* 搜尋清單：毛玻璃（下層有內容時才看得出來）＋聚焦時平滑延展 */
+#ib-items,.pick{-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transform-origin:50% 0}
+
+@media (prefers-reduced-motion:reduce){
+  .mo-rise,.mo-pop{animation:none}
+  *,*::before,*::after{transition-duration:0s!important}
+  html.mo-leaving body>*{opacity:1!important;transform:none!important}
+}
 </style></head>
 <body>
 <header class="home-hero"><div class="mesh" aria-hidden="true"><div class="skew"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i><i class="b6"></i></div></div><div class="wrap">
 <nav class="sitenav" aria-label="網站導覽"><a href="./" aria-current="page">首頁</a><a href="report/">REPORT</a><a href="calc/">CALC</a></nav>
-<span class="eyebrow tnum">更新於 2026-12-13 17:42</span>
+<span class="eyebrow tnum">更新於 2026-12-13 18:51</span>
 <h1>Jailbreak 交易分析</h1>
 <p class="lead">用 Discord 上玩家的實際交易，對照官方價值：看市場報告了解行情，或用交易計算機算一筆交易是 W、F 還是 L。</p>
 </div></header>
@@ -230,7 +288,7 @@ font-size:clamp(48px,8vw,84px);line-height:.9;color:#1fbf6a}
     <div class="k" style="left:7%;top:54%"><b>50%</b><span>玩家與官方一致</span></div>
     <div class="k" style="left:37%;top:34%"><b>106</b><span>看法明顯不同的道具</span></div>
     <div class="bars"><i style="height:38%;background:#f6a35e"></i><i style="height:62%;background:#c4b5fd"></i><i style="height:48%;background:#533afd"></i><i style="height:84%;background:#533afd"></i><i style="height:56%;background:#ea2261"></i><i style="height:70%;background:#665efd"></i></div>
-    <span class="badge">12-13 17:42</span>
+    <span class="badge">12-13 18:51</span>
   </div>
   <div class="info">
     <span class="avatar" style="background:linear-gradient(135deg,#533afd,#ea2261)">報告</span>
@@ -254,4 +312,111 @@ font-size:clamp(48px,8vw,84px);line-height:.9;color:#1fbf6a}
 </a>
 
 </div></main>
+
+<script>
+(() => {
+  const EASE = "cubic-bezier(.28,.11,.32,1)", IN = 450, OUT = 300;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const rise = (el, i, cls = "mo-rise") => {
+    el.style.setProperty("--d", Math.min(i, 14) * 28 + "ms");
+    el.classList.remove("mo-rise", "mo-pop"); void el.offsetWidth; el.classList.add(cls);
+  };
+
+  // ① 進場：頁首內容、數據卡、首頁卡片依序淡入上移
+  if (!reduce) {
+    [...document.querySelectorAll("header .wrap > *:not(script):not(.mesh)")]
+      .concat([...document.querySelectorAll(".kpis > .kpi, .tiles > .tile")])
+      .forEach((el, i) => rise(el, i));
+  }
+
+  // ② 網站導覽：滑動膠囊（換頁前滑到目標、新頁面從上一頁的位置滑過來）
+  document.querySelectorAll(".sitenav").forEach(nav => {
+    const cur = nav.querySelector("a[aria-current=page]");
+    if (!cur || nav.hidden) return;
+    const pill = document.createElement("span");
+    pill.className = "mo-navpill"; pill.setAttribute("aria-hidden", "true");
+    nav.prepend(pill); nav.classList.add("mo-pill");
+    const links = [...nav.querySelectorAll("a")];
+    const place = (to, from, animate) => {
+      links.forEach(l => l.classList.toggle("mo-on", l === to));
+      pill.style.width = to.offsetWidth + "px";
+      const go = () => { pill.style.transition = ""; pill.style.transform = `translateX(${to.offsetLeft}px)`; };
+      if (from && animate && !reduce) {
+        pill.style.transition = "none";
+        pill.style.transform = `translateX(${from.offsetLeft}px) scaleX(${from.offsetWidth / to.offsetWidth})`;
+        void pill.offsetWidth;
+        requestAnimationFrame(go);
+      } else { pill.style.transition = "none"; go(); void pill.offsetWidth; pill.style.transition = ""; }
+    };
+    let prev = null;
+    try { prev = links.find(l => l.textContent === sessionStorage.getItem("mo-nav-from")); sessionStorage.removeItem("mo-nav-from"); } catch (e) {}
+    const init = () => place(cur, prev !== cur ? prev : null, true);
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(init);
+    init();
+    nav.addEventListener("click", e => {
+      const a = e.target.closest("a");
+      if (!a || a === cur || e.metaKey || e.ctrlKey || e.shiftKey || e.button || reduce) return;
+      if (a.target === "_blank") return;
+      e.preventDefault();
+      try { sessionStorage.setItem("mo-nav-from", cur.textContent); } catch (e) {}
+      place(a, links.find(l => l.classList.contains("mo-on")), true);
+      document.documentElement.classList.add("mo-leaving");
+      setTimeout(() => { location.href = a.href; }, 260);
+    });
+  });
+  // 從上一頁「返回」時，瀏覽器可能直接還原淡出後的畫面：把它恢復
+  addEventListener("pageshow", e => { if (e.persisted) document.documentElement.classList.remove("mo-leaving"); });
+
+  // ③ 資料更新：清單、結果、交易表格換內容時，由上往下交錯淡入
+  if (!reduce && "MutationObserver" in window) {
+    const NESTED = ".trade, tbody > tr, .ib-row, .pr, .list > .c";
+    const watch = el => new MutationObserver(muts => {
+      if (!muts.some(m => m.addedNodes.length)) return;
+      let i = 0;
+      for (const child of el.children) {
+        if (i >= 14) break;
+        if (child.matches(".verdict, .evgrid")) rise(child, i++, "mo-pop"); else rise(child, i++);
+        child.querySelectorAll(".verdict").forEach(v => rise(v, i, "mo-pop"));
+        [...child.querySelectorAll(NESTED)].slice(0, 12).forEach((n, k) => rise(n, i + k));
+      }
+    }).observe(el, {childList: true});
+    document.querySelectorAll("#ib-items, #ib-out, .pick, #out, #evOut, #total, #norm, .side .list").forEach(watch);
+  }
+
+  // ④ 搜尋框聚焦：下方清單平滑延展
+  if (!reduce) document.addEventListener("focusin", e => {
+    if (!e.target.matches || !e.target.matches("input[type=search], #ib-q")) return;
+    const box = e.target.id === "ib-q" ? document.getElementById("ib-items")
+      : e.target.closest(".side") && e.target.closest(".side").querySelector(".pick");
+    if (box && box.animate) box.animate(
+      [{opacity: .55, transform: "translateY(-4px) scaleY(.985)"}, {opacity: 1, transform: "none"}],
+      {duration: IN, easing: EASE});
+  });
+
+  // ⑤ 折疊區塊：展開時內容淡入上移（0.45s），收合時先淡出（0.3s）再關上
+  document.addEventListener("click", e => {
+    const s = e.target.closest("summary");
+    if (!s || reduce) return;
+    const d = s.parentElement;
+    if (!d || d.tagName !== "DETAILS") return;
+    const body = [...d.children].filter(c => c !== s);
+    if (!body.length || !body[0].animate) return;
+    if (!d.open) {
+      requestAnimationFrame(() => body.forEach((c, i) => c.animate(
+        [{opacity: 0, transform: "translateY(6px)"}, {opacity: 1, transform: "none"}],
+        {duration: IN, easing: EASE, delay: i * 30, fill: "backwards"})));
+    } else {
+      e.preventDefault();
+      if (d.dataset.moClosing) return;
+      d.dataset.moClosing = "1";
+      const an = body.map(c => c.animate(
+        [{opacity: 1, transform: "none"}, {opacity: 0, transform: "translateY(-4px)"}],
+        {duration: OUT, easing: EASE, fill: "forwards"}));
+      Promise.all(an.map(a => a.finished)).then(() => {
+        d.open = false; an.forEach(a => a.cancel()); delete d.dataset.moClosing;
+      });
+    }
+  });
+})();
+</script>
 </body></html>
