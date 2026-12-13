@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jailbreak 交易計算機</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE 給交易者用的工具：直接、少廢話，數字先行
+   IDEA Jailbreak 遊戲內的交易視窗：深色面板、白色道具卡、上下兩側「我給出 / 我拿到」
+   PICTURE 候選交易本身就是畫面：一張張交易視窗卡，官方 % 與市場 % 放大
+   COLOUR 深炭灰 #24262b、玩家藍 #1e8fff、W 綠 #1fbf6a、L 紅 #ff4b4b
+   TYPE Barlow Condensed 斜體粗字（數字）+ Noto Sans TC；LAYOUT 左庫存、右結果，手機堆疊 */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#111215);--card:light-dark(#fff,#1b1d22);--ink:light-dark(#15171b,#eceef2);--soft:light-dark(#5d636e,#a3a9b4);--line:light-dark(#e1e3e8,#2c2f36);--panel:#24262b;--panel2:#30333a;--blue:#1e8fff;--red:#ff4b4b;--green:#1fbf6a;--amber:#d99a1a;--violet:#8a6cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Barlow Condensed","Noto Sans TC",sans-serif;font-style:italic;font-weight:800;font-variant-numeric:tabular-nums}
+header{background:var(--panel);color:#f2f3f5;padding:clamp(22px,3vw,40px) max(5vw,16px)}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between;align-items:end}
+h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:1.05;font-weight:900;text-wrap:balance}
+header p{margin:8px 0 0;color:#b9bec8;max-width:62ch}
+.fresh{font-size:14px;color:#c3c8d1;display:grid;gap:2px;text-align:right}
+.fresh .warn{color:#ffcf5a;font-weight:700}
+.wrap{max-width:1240px;margin:0 auto}
+main{padding:20px max(5vw,16px) 56px}
+.grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.fresh{text-align:left}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+h2{margin:0 0 8px;font-size:20px;line-height:1.2}
+.meta{color:var(--soft);font-size:13px}
+.inv-row{display:grid;grid-template-columns:minmax(0,1fr) 64px auto 40px;gap:6px;align-items:center;margin-bottom:6px}
+input[type=text],input[type=number]{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+label.chk{font-size:14px;white-space:nowrap;display:flex;gap:5px;align-items:center;min-height:44px}
+button{font:inherit;border:0;border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer;background:var(--panel2);color:#fff}
+button.x{background:transparent;color:var(--soft);font-size:22px;padding:0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+button.ghost{background:transparent;color:var(--ink);border:1px dashed var(--line)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:14px 0 6px}
+.seg label{text-align:center;padding:10px 4px;cursor:pointer;font-weight:700;min-height:44px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--blue);color:#fff}
+.seg label:has(input:focus-visible){outline:3px solid var(--blue);outline-offset:-3px}
+.norm{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.norm div{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px;color:var(--soft)}
+.norm b{display:block;font-size:26px;line-height:1.1;color:var(--ink)}
+.note{border-left:3px solid var(--amber);padding:4px 10px;margin:6px 0;font-size:14px}
+.results{display:grid;gap:16px}
+.cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px;margin-top:10px}
+.trade{background:var(--panel);color:#eef0f3;border-radius:12px;padding:12px;display:grid;gap:8px}
+.trade .top{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.tag{font-size:13px;padding:2px 10px;border-radius:6px;background:var(--blue);color:#fff}
+.tag.dg{background:var(--violet)}
+.tside{background:var(--panel2);border-radius:8px;padding:8px}
+.tside small{color:#9aa0ab;font-size:13px}
+.cards{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.c{background:#fff;color:#16181c;border-radius:6px;padding:5px 8px;font-size:13px;line-height:1.3}
+.c em{display:block;font-style:normal;font-size:11px;color:#6b7280}
+.c b{display:block;font-size:14px}
+.c.bad{outline:3px solid var(--red)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px;color:#b9bec8}
+.stats b{display:block;font-size:28px;line-height:1.05;color:#fff}
+.up{color:var(--green)!important}.down{color:var(--red)!important}
+.trade ul{margin:0;padding-left:1.1em;font-size:14px;color:#cfd3da}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:500;font-size:13px}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:13px;border-radius:5px;padding:1px 7px;background:light-dark(#eef0f3,#2a2d34)}
+.chip.avoid{background:var(--red);color:#fff}
+.ai h4{margin:14px 0 4px;font-size:17px}.ai p,.ai li{margin:4px 0}
+.ai .btn{background:var(--blue);font-weight:700;width:100%;font-size:16px}
+.total{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.total div{background:var(--panel);color:#b9bec8;border-radius:8px;padding:8px 10px;font-size:13px}
+.total b{display:block;font-size:28px;line-height:1.1;color:#fff}
+.target{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.trade.best{outline:3px solid var(--green)}
+.tag.tg{background:var(--green)}
+tfoot td{font-weight:700;border-bottom:0}
+.empty{padding:30px;text-align:center;color:var(--soft)}
+#ev{margin-bottom:20px}
+#ev h3{margin:16px 0 6px;font-size:17px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--soft);margin:10px 0}
+.drop.on{border-color:var(--blue);background:light-dark(#eaf3ff,#14243a)}
+.drop .link{color:var(--blue);cursor:pointer;text-decoration:underline}
+#shotMsg{display:block;margin-top:6px}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:800px){.sides{grid-template-columns:1fr}}
+.side{background:var(--panel);color:#eef0f3;border-radius:12px;padding:12px}
+.side h3{margin:0 0 8px!important;color:#fff}.side h3 small{font-weight:400;color:#9aa0ab;font-size:13px}
+.addrow{display:grid;grid-template-columns:minmax(0,1fr) 58px auto auto;gap:6px;align-items:center}
+.addrow input[type=text],.addrow input[type=number]{background:var(--panel2);color:#fff;border-color:#454952}
+.addrow button{background:var(--blue)}
+.side .list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;min-height:44px;align-items:flex-start}
+.side .c{position:relative;padding-right:26px}
+.side .rm{position:absolute;top:2px;right:2px;min-height:0;padding:0 6px;background:transparent;color:#6b7280;font-size:16px}
+.side .sum{margin-top:8px;font-size:13px;color:#b9bec8}.side .sum b{font-size:20px;color:#fff}
+.addrow input[type=search]{background:var(--panel2);color:#fff;border-color:#454952}
+.evcalc .evbottom{font-size:16px;margin:8px 0}
+.evcalc ol{padding-left:20px;margin:4px 0}.evcalc li{margin:4px 0}
+.pick{max-height:260px;overflow-y:auto;margin-top:6px;border:1px solid #454952;border-radius:8px;background:var(--panel2)}
+.pick .pr{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;border-bottom:1px solid #3a3e46}
+.pick .pr:hover,.pick .pr:focus{background:#ffffff14;outline:none}
+.pick .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick .pn small{color:#9aa0ab}
+.pick .pv{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.pick .pb{font-size:11px;padding:0 5px;border-radius:4px;background:#6b72803d;color:#c9ced6}
+.evgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:stretch;margin-top:14px}
+.verdict{border-radius:12px;padding:10px 18px;display:grid;justify-items:center;color:#fff;background:var(--panel2)}
+.verdict small{font-size:12px;opacity:.85}.verdict b{font-size:56px;line-height:1}.verdict span{font-size:13px}
+.verdict.vW{background:var(--green)}.verdict.vL{background:var(--red)}.verdict.vF{background:var(--amber)}
+.verdict.sm{justify-items:start;grid-template-columns:auto auto;gap:4px 12px;align-items:center;margin-top:12px}.verdict.sm b{font-size:40px;grid-row:span 2}
+.evstats{background:var(--panel);border-radius:12px;padding:10px;align-content:center}
+.flags{margin:6px 0;padding-left:1.2em;font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <a id="back-report" href="../" hidden style="display:inline-block;margin-bottom:8px;padding:6px 14px;border-radius:9999px;background:rgba(255,255,255,.14);color:inherit;text-decoration:none;font-size:14px;font-weight:600">← 市場報告</a>
+      <script>if (/github\.io$/.test(location.hostname)) document.getElementById("back-report").hidden = false;</script>
+      <h1>Jailbreak 交易計算機</h1>
+      <p>輸入庫存，依目前的市場找出對你是 W 的升級或降級：看 Demand、官方標籤、Discord 玩家實際出價、投票中的建議，並避開被 avoid 的道具。</p>
+    </div>
+    <div class="fresh" id="fresh">讀取資料中…</div>
+  </div>
+</header>
+<main>
+  <div class="wrap"><section class="card" id="ev">
+    <h2>交易評估：這筆交易是 W、F 還是 L？</h2>
+    <p class="meta">像在 Discord 交易頻道問 WFL 一樣：貼上交易截圖（拖曳、Ctrl+V 或選檔案）讓 Claude 辨識雙方道具，或手動加入。程式先依 Discord 行情判斷，再請 Claude 引用類似的玩家交易和數字說明理由。</p>
+    <p class="meta"><b>計價說明：</b>obtainable 道具（例如 Concept、Volt、Manta，可用遊戲幣買到）的官方價值是遊戲幣售價，換 limited 時玩家大約只算一半，所以這裡的<b>市場價值以官方價值的 50% 計算</b>（標「obtainable 半價」；Roadster、Eclaire 例外，2 台約等於 1 台 1M 的 obtainable，各算 250K）；「官方」欄仍是 jbvalues 的原始數字。類似交易中的價值是交易當時的官方價值，不是現在的價值。
+    <b>道具的加減項</b>：玩家實際出價夠多（≥ 10 筆）的道具，市場價值 = 最近玩家出價中位數和模型（Demand、標籤等）各半，例如 HyperOrange Lvl5 現在約 26.85M；
+    出價不夠的道具只用模型估算。用最近 12-08 之後的交易回測，這樣判斷 W／L 和玩家評價一致約 76%，比只用模型（74%）或只用玩家出價（72%）都準。
+    <b>填充物不計價</b>：遊戲在雙方價值差太多時會跳 UNBALANCED 擋下交易，玩家會多放沒什麼價值的小道具（通常是 Hyper Lvl1）或兩邊各放一台相同的車，只為了過檢查。
+    所以兩邊相同的道具互相抵銷、單件官方價值 ≤ 250K 的道具（標「填充物」）不計價也不算件數，行情資料也用同樣規則分析（回測一致率 75.6% → 76.6%）。</p>
+    <div class="drop" id="drop">📷 把交易截圖拖到這裡、按 Ctrl+V 貼上，或 <label class="link"><input type="file" id="shot" accept="image/*" hidden>選擇檔案</label><span id="shotMsg" class="meta"></span></div>
+    <div class="sides">
+      <div class="side" data-s="give"><h3>我給出 <small>截圖上方／Your Offer</small></h3>
+        <div class="addrow"><input type="search" placeholder="🔍 搜尋道具" aria-label="搜尋我給出的道具" autocomplete="off"><input type="number" min="1" max="9" value="1" aria-label="數量"><label class="chk"><input type="checkbox">duped</label></div>
+        <div class="pick" role="listbox" aria-label="道具清單（依價值由高到低，點一下加入）"></div>
+        <div class="list"></div><div class="sum"></div></div>
+      <div class="side" data-s="get"><h3>我拿到 <small>截圖下方／Their Offer</small></h3>
+        <div class="addrow"><input type="search" placeholder="🔍 搜尋道具" aria-label="搜尋我拿到的道具" autocomplete="off"><input type="number" min="1" max="9" value="1" aria-label="數量"><label class="chk"><input type="checkbox">duped</label></div>
+        <div class="pick" role="listbox" aria-label="道具清單（依價值由高到低，點一下加入）"></div>
+        <div class="list"></div><div class="sum"></div></div>
+    </div>
+    <div class="row2"><button class="ghost" id="evSwap">⇅ 交換雙方</button><button class="ghost" id="evClear">清除</button></div>
+    <div id="evOut"></div>
+  </section></div>
+  <div class="wrap grid">
+    <section class="card">
+      <h2>我的庫存</h2>
+      <p class="meta">從下面的清單點一下加入（依價值由高到低，可搜尋；要加 duped 先勾 duped）；已加入的可以在下方改數量或刪除。庫存只存在這個瀏覽器。obtainable 道具以官方價值的 50% 計算市場價值。</p>
+      <datalist id="items"></datalist>
+      <div class="side" id="invPick" style="margin-top:10px">
+        <div class="addrow"><input type="search" placeholder="🔍 搜尋道具，點一下加入庫存" aria-label="搜尋要加入庫存的道具" autocomplete="off"><input type="number" min="1" max="20" value="1" aria-label="數量"><label class="chk"><input type="checkbox">duped</label></div>
+        <div class="pick" role="listbox" aria-label="道具清單（依價值由高到低，點一下加入庫存）"></div>
+      </div>
+      <div id="inv" style="margin-top:10px"></div>
+      <div class="row2"><button class="ghost" id="sample">載入範例庫存</button><button class="ghost" id="clearInv">清空庫存</button></div>
+      <div class="total" id="total"></div>
+      <div class="target">
+        <b>想換到特定道具？</b>
+        <p class="meta" style="margin:2px 0 6px">從清單點選目標，會從你的庫存找出最划算的組合（最多 9 件；給出最少、又符合行情）。</p>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+          <span id="targetSel" class="meta" style="flex:1">目前目標：（未選）</span>
+          <button class="x" id="clearTarget" aria-label="清除目標">×</button>
+        </div>
+        <input type="hidden" id="target">
+        <div class="side" id="targetPick">
+          <div class="addrow" style="grid-template-columns:1fr"><input type="search" placeholder="🔍 搜尋目標道具" aria-label="搜尋目標道具" autocomplete="off"></div>
+          <div class="pick" role="listbox" aria-label="目標道具清單（依價值由高到低，點一下選取）"></div>
+        </div>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="交易方式">
+        <label><input type="radio" name="mode" value="upgrade">升級</label>
+        <label><input type="radio" name="mode" value="downgrade">降級</label>
+        <label><input type="radio" name="mode" value="both" checked>兩種都看</label>
+      </div>
+      <div class="norm" id="norm"></div>
+      <p class="meta" style="margin-top:10px">行情 = Discord 上玩家說 W 的交易，說 W 和說 L 的<b>金額</b>分界點，依給出的價值分級（玩家加價以 500K～1M 為單位，用 % 會失真）。市場價值：玩家實際出價夠多（≥ 10 筆）的道具，用玩家出價中位數和模型各半（回測和玩家評價最一致）；其他 = 官方價值 ×（1 + Demand、標籤等因素，上限 ±20%）；obtainable 固定為官方的 50%（Roadster、Eclaire 各 250K）。</p>
+    </section>
+    <section class="results" id="out"><div class="card empty">讀取資料中…</div></section>
+  </div>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = v => v == null ? "?" : v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? Math.round(v / 1e3) + "K" : String(v);
+const sgn = p => `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%`;
+const cls = p => p > 0 ? "up" : p < 0 ? "down" : "";
+let D = null, byKey = new Map(), sampleFn = null, timer = null, last = null;
+const SAMPLE = [{item:"MoltenM12 | Vehicle",qty:1},{item:"Carbonara | Vehicle",qty:1},{item:"Iceborn | Vehicle",qty:2},{item:"Orion M42 | Vehicle",qty:1}];
+
+function parseLocal(s) { const m = /(\d+)-(\d+)-(\d+) (\d+):(\d+)/.exec(s || ""); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : null; }
+
+function addRow(e = {}) {
+  const d = document.createElement("div");
+  d.className = "inv-row";
+  // 道具名稱由滑動清單選入，不能手打（readonly），只能改數量、duped 或刪除
+  d.innerHTML = `<input type="text" readonly tabindex="-1" aria-label="道具名稱" style="background:transparent;border-color:transparent">
+    <input type="number" min="1" max="20" aria-label="數量"><label class="chk"><input type="checkbox">duped</label>
+    <button class="x" aria-label="刪除這一列">×</button>`;
+  const [t, q, c] = d.querySelectorAll("input");
+  t.value = e.item || ""; q.value = e.qty || 1; c.checked = !!e.duped;
+  d.querySelector(".x").onclick = () => { d.remove(); schedule(); };
+  d.addEventListener("input", schedule);
+  $("#inv").append(d);
+}
+const readInv = () => [...document.querySelectorAll(".inv-row")].map(r => {
+  const [t, q, c] = r.querySelectorAll("input");
+  return {item: t.value.trim(), qty: Math.max(1, Math.min(20, +q.value || 1)), duped: c.checked};
+}).filter(e => e.item);
+
+function find(text, duped) {
+  const d = duped ? 1 : 0;
+  if (text.includes("|")) {
+    const [n, c] = text.split("|").map(x => x.trim().toLowerCase());
+    const hit = byKey.get(`${c}|${n}|${d}`);
+    if (hit) return hit;
+    text = n;
+  }
+  const t = text.toLowerCase();
+  const all = D.items.filter(i => i.d === d && i.n.toLowerCase() === t);
+  return all.sort((a, b) => (a.c !== "Vehicle") - (b.c !== "Vehicle"))[0] || null;
+}
+
+const demandIdx = i => D.demand_order.indexOf(i.dm);
+const appeal = items => { const tot = items.reduce((s, i) => s + i.m, 0) || 1;
+  return items.reduce((s, i) => s + i.m * i.l * (i.av.length ? D.settings.avoid_liquidity : 1), 0) / tot; };
+const wOut = items => { const tot = items.reduce((s, i) => s + i.m, 0) || 1; return items.reduce((s, i) => s + i.m * i.o, 0) / tot; };
+const appealText = a => a >= 0.9 ? "高" : a >= 0.75 ? "中" : "低";
+const sum = (items, f) => items.reduce((s, i) => s + i[f], 0);
+const uniq = a => [...new Set(a)];
+
+function* combosRep(n, k, start = 0, acc = []) {
+  if (acc.length === k) { yield acc.slice(); return; }
+  for (let i = start; i < n; i++) { acc.push(i); yield* combosRep(n, k, i, acc); acc.pop(); }
+}
+
+function cand(mode, give, get, norm, notes) {
+  const go = sum(give, "v"), gm = sum(give, "m"), ro = sum(get, "v"), rm = sum(get, "m");
+  return {mode, give, get, norm, notes, appeal: appealText(appeal(give)),
+    off: go ? +((ro - go) / go * 100).toFixed(1) : 0, mkt: gm ? +((rm - gm) / gm * 100).toFixed(1) : 0};
+}
+const receivable = () => D.items.filter(i => !i.d && !i.av.length && !i.ob && i.v >= (D.settings.min_receive_value || 1));
+
+// 庫存裡所有 2~maxK 件的組合；同種道具按「拿幾件」列舉，不產生重複組合
+function giveCombos(units, maxK) {
+  const groups = new Map();
+  for (const u of units) { const g = u.k + "|" + u.d; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(u); }
+  const kinds = [...groups.values()], out = [];
+  (function dfs(i, chosen, total) {
+    if (i === kinds.length) { if (chosen.length >= 2) out.push({items: chosen, m: total}); return; }
+    const g = kinds[i];
+    for (let c = 0; c <= Math.min(g.length, maxK - chosen.length); c++)
+      dfs(i + 1, c ? chosen.concat(g.slice(0, c)) : chosen, total + g[0].m * c);
+  })(0, [], 0);
+  return out.sort((a, b) => a.m - b.m);
+}
+
+// 行情（金額，依給出的價值分級）：玩家加價是用金額算的（500K～1M 為單位），不是 %
+function normFor(shape, giveValue) {
+  const t = D.norms.tiers.find(x => giveValue >= x.lo && (x.hi == null || giveValue < x.hi)) || D.norms.tiers[0];
+  return {amt: t[shape], n: t[shape + "_n"], label: t.label};
+}
+const sameText = x => x > 0 ? `拿到要多 ${money(x)}` : x < 0 ? `可以少拿 ${money(-x)}` : "等值";
+const normsText = () => D.norms.tiers.map(t => `給出 ${t.label}：升級一般要 OP ${money(t.up)}（${t.up_n} 筆）、降級一般多拿 ${money(t.down)}（${t.down_n} 筆）、件數相同${sameText(t.same)}（${t.same_n} 筆）`).join("；")
+  + `；和合理價值差在 ${money(D.norms.band)} 以內算 F`;
+const signedMoney = x => (x > 0 ? "+" : x < 0 ? "−" : "") + money(Math.abs(x));
+
+function upgrades(units) {
+  const S = D.settings;
+  const list = giveCombos(units, S.max_give);
+  const lower = x => { let lo = 0, hi = list.length; while (lo < hi) { const md = (lo + hi) >> 1; list[md].m < x ? lo = md + 1 : hi = md; } return lo; };
+  const best = [];
+  for (const t of receivable()) {
+    const amt = normFor("up", t.v).amt, over = amt / t.m * 100;
+    const need = t.m + amt, cap = need * (1 + S.overpay_span / 100);
+    let top = null;
+    for (let i = lower(need), n = 0; i < list.length && list[i].m <= cap && n < 300; i++, n++) {
+      const items = list[i].items;
+      if (t.v <= Math.max(...items.map(x => x.v)) || items.some(x => x.k === t.k)) continue;
+      const excess = list[i].m / t.m * 100 - 100 - over;
+      const score = (t.o - wOut(items)) + 4 * t.l + 4 * appeal(items) - 0.5 * excess + 0.5 * demandIdx(t) - (S.extra_item_penalty ?? 0.3) * (items.length - 2);
+      if (!top || score > top.score) top = {score, items};
+    }
+    if (top) best.push({...top, t, over});
+  }
+  return best.sort((a, b) => b.score - a.score).slice(0, S.top_n).map(({items, t, over}) => {
+    const notes = [];
+    if (t.o > 0) notes.push(`${t.n} 後勢看漲（${sgn(t.o)}）`);
+    const dump = uniq(items.filter(i => i.av.length || i.o < 0).map(i => i.n));
+    if (dump.length) notes.push("順便換掉看跌或被 avoid 的：" + dump.join("、"));
+    const keep = uniq(items.filter(i => i.o >= 5).map(i => i.n));
+    if (keep.length) notes.push("注意：給出的 " + keep.join("、") + " 本身也在漲");
+    if (t.c !== "Vehicle") notes.push(t.l < 1 ? "拿到的是裝飾品，之後比車輛難轉手" : "裝飾品，但目前很熱門");
+    return cand("升級", items, [t], -+over.toFixed(1), notes);
+  });
+}
+
+function downgrades(units) {
+  const S = D.settings, seen = new Set(), best = [];
+  const recv = receivable();
+  for (const u of units) {
+    if (seen.has(u.k + u.d)) continue;
+    seen.add(u.k + u.d);
+    const pool = recv.filter(m => m.v >= 0.05 * u.v && m.v <= 0.85 * u.v && m.k !== u.k)
+      .sort((a, b) => b.l - a.l || b.o - a.o || demandIdx(b) - demandIdx(a)).slice(0, S.pool);
+    const amt = u.av.length ? 0 : normFor("down", u.v).amt, prem = u.m ? +(amt / u.m * 100).toFixed(1) : 0;
+    const lo = u.av.length ? u.m * 0.95 : u.m + amt;
+    const hi = u.av.length ? u.m * 1.02 : u.m + amt + u.m * S.premium_span / 100;
+    const cs = [];
+    for (let k = 2; k <= S.max_get; k++)
+      for (const c of combosRep(pool.length, k)) {
+        let tot = 0; for (const i of c) tot += pool[i].m;
+        if (tot < lo || tot > hi) continue;
+        const items = c.map(i => pool[i]);
+        const liq = items.reduce((s, i) => s + i.l * i.m, 0) / tot;
+        cs.push({score: (wOut(items) - u.o) + 4 * liq + 0.3 * (tot / u.m * 100 - 100) - (k - 2), items});
+      }
+    cs.sort((a, b) => b.score - a.score).slice(0, 2).forEach(x => best.push({...x, u, prem}));
+  }
+  return best.sort((a, b) => b.score - a.score).slice(0, S.top_n).map(({items, u, prem}) => {
+    const notes = [];
+    if (u.av.length) notes.push(`${u.n} 被 avoid（${u.av[0]}），降級時通常拿不到溢價，只求等值換出`);
+    if (u.o >= 5) notes.push(`注意：${u.n} 後勢看漲（${sgn(u.o)}），可以考慮先留著`);
+    const ups = uniq(items.filter(i => i.o > 0).map(i => i.n));
+    if (ups.length) notes.push("拿到看漲的：" + ups.join("、"));
+    const cos = uniq(items.filter(i => i.c !== "Vehicle").map(i => i.n));
+    if (cos.length) notes.push("包含裝飾品：" + cos.join("、"));
+    return cand("降級", [u], items, prem, notes);
+  });
+}
+
+// 指定目標：從庫存找出「市場價值剛好超過 目標 ×（1 + 升級行情）」的組合。
+// 只留「拿掉任何一件就不夠」的最小組合；成本 = Σ 市場價值 ×（1 + 後勢%），
+// 也就是看漲的道具給出去算比較貴、看跌或被 avoid 的算比較便宜。
+// 依市場價值由高到低深度優先：湊夠就不再加（再加只會多給），剩下的空位全放最貴的也不夠就提早放棄
+function minimalCombos(pool, need, maxK) {
+  pool = pool.slice().sort((a, b) => b.m - a.m);
+  const n = pool.length, out = [], pre = [0];
+  for (const u of pool) pre.push(pre[pre.length - 1] + u.m);
+  const fill = (i, slots) => pre[Math.min(n, i + slots)] - pre[i];
+  (function dfs(start, chosen, total) {
+    const slots = maxK - chosen.length;
+    for (let i = start; i < n; i++) {
+      if (total + fill(i, slots) < need) break;
+      if (i > start && pool[i].k === pool[i - 1].k && pool[i].d === pool[i - 1].d) continue;
+      const s = total + pool[i].m;
+      if (s >= need) out.push({items: [...chosen, pool[i]], m: s});
+      else if (slots > 1) dfs(i + 1, [...chosen, pool[i]], s);
+    }
+  })(0, [], 0);
+  return out;
+}
+const giveCost = items => items.reduce((s, i) => s + i.m * (1 + (i.av.length ? Math.min(i.o, -5) : i.o) / 100), 0);
+
+function targetPlans(units, t) {
+  const S = D.settings, nf = normFor("up", t.v), over = t.m ? nf.amt / t.m * 100 : 0, need = t.m + nf.amt, maxK = S.target_max_give || 9;
+  const pool = units.filter(u => u.k !== t.k);
+  const plans = minimalCombos(pool, need, maxK).map(p => ({...p, cost: giveCost(p.items), ap: appeal(p.items)}))
+    .sort((a, b) => a.cost - b.cost).slice(0, S.target_top || 5);
+  const bestIdx = plans.findIndex(p => p.ap >= 0.75);
+  const top = pool.slice().sort((a, b) => b.m - a.m).slice(0, maxK);
+  return {t, need, plans, bestIdx: bestIdx < 0 ? 0 : bestIdx, maxM: sum(top, "m"), maxK: top.length,
+    cands: plans.map(p => {
+      const c = cand("指定", p.items, [t], -+over.toFixed(1), []);
+      const excess = +((p.m / t.m - 1) * 100 - over).toFixed(1);
+      c.cost = p.cost;
+      if (excess > S.overpay_span) c.notes.push(`比行情多給 ${money(p.m - need)}，可以跟對方要求補一件小東西`);
+      const dump = uniq(p.items.filter(i => i.av.length || i.o < 0).map(i => i.n));
+      if (dump.length) c.notes.push("順便換掉看跌或被 avoid 的：" + dump.join("、"));
+      const keep = uniq(p.items.filter(i => i.o >= 5).map(i => i.n));
+      if (keep.length) c.notes.push("給出的 " + keep.join("、") + " 正在漲，這個組合的實際成本較高");
+      if (p.ap < 0.75) c.notes.push("對方接受度低（含裝飾品或被 avoid 的道具），可能要多給一點");
+      return c;
+    })};
+}
+
+function compute() {
+  const inv = readInv();
+  try { localStorage.setItem("jb-inventory", JSON.stringify(inv)); } catch (e) {}
+  const tText = $("#target").value.trim();
+  try { localStorage.setItem("jb-target", tText); } catch (e) {}
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  const rows = [], unknown = [], units = [];
+  for (const e of inv) {
+    const it = find(e.item, e.duped);
+    if (!it) { unknown.push(e.item); continue; }
+    rows.push({...it, qty: e.qty});
+    for (let i = 0; i < e.qty && units.length < D.settings.max_units; i++) units.push(it);
+  }
+  let cands = [];
+  if (units.length) {
+    if (mode !== "downgrade") cands = cands.concat(upgrades(units));
+    if (mode !== "upgrade") cands = cands.concat(downgrades(units));
+  }
+  const tItem = tText ? find(tText, false) : null;
+  const target = tItem && units.length ? targetPlans(units, tItem) : null;
+  last = {rows, unknown, cands, target, tText, tItem};
+  render();
+}
+function schedule() { clearTimeout(timer); timer = setTimeout(compute, 350); }
+
+const cardsOf = items => items.map(i => `<div class="c ${i.av.length ? "bad" : ""}"><em>${esc(i.c)}${i.d ? " · duped" : ""}</em><b>${esc(i.n)}</b>${money(i.v)} → ${money(i.m)}</div>`).join("");
+
+const tradeCard = (c, label, tagText, extra = "") => `<div class="trade ${extra}">
+      <div class="top"><span>${label}</span><span class="tag ${c.mode === "降級" ? "dg" : c.mode === "指定" ? "tg" : ""}">${tagText || c.mode}</span></div>
+      <div class="tside"><small>我給出</small><div class="cards">${cardsOf(c.give)}</div></div>
+      <div class="tside"><small>我拿到</small><div class="cards">${cardsOf(c.get)}</div></div>
+      <div class="stats"><span>官方<b class="num ${cls(c.off)}">${sgn(c.off)}</b></span><span>市場<b class="num ${cls(c.mkt)}">${sgn(c.mkt)}</b></span><span>對方接受度<b>${c.appeal}</b></span></div>
+      ${c.notes.length ? `<ul>${c.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+
+const totals = rows => { const v = rows.reduce((s, r) => s + r.v * r.qty, 0), m = rows.reduce((s, r) => s + r.m * r.qty, 0);
+  return {v, m, pct: v ? +((m - v) / v * 100).toFixed(1) : 0}; };
+
+function targetHtml() {
+  const {target: T, tText, tItem, rows} = last;
+  if (!tText) return "";
+  if (!tItem) return `<div class="card"><p class="note">找不到目標「${esc(tText)}」，請從選單選。</p></div>`;
+  if (!rows.length) return "";
+  const t = T.t, nf = normFor("up", t.v);
+  let h = `<div class="card"><h2>換到 ${esc(t.n)} 的最划算組合</h2>
+    <p class="meta">${esc(t.n)}（${esc(t.c)}）官方 ${money(t.v)}、市場 ${money(t.m)}（${sgn(t.a)}）。依行情（給出 ${esc(nf.label)}）升級要多付 ${money(nf.amt)}，所以至少要給出市場價值 <b>${money(T.need)}</b>。
+    依「實際成本」排序：給出看漲的道具算比較貴，看跌或被 avoid 的算比較便宜。</p>`;
+  if (t.av.length) h += `<p class="note">注意：${esc(t.n)} 本身被 avoid（${esc(t.av.join("；"))}），換到之後可能不好再換出去。</p>`;
+  if (t.o) h += `<p class="note">${esc(t.n)} 後勢 ${sgn(t.o)}${t.o > 0 ? "，值得多付一點" : "，換到後價值可能會掉"}。</p>`;
+  if (t.c !== "Vehicle") h += `<p class="note">${esc(t.n)} 是裝飾品，${t.l < 1 ? "之後比車輛難轉手" : "但目前很熱門"}。</p>`;
+  if (!T.plans.length) {
+    h += `<p class="note">你的庫存不夠：最多 ${T.maxK} 件（${money(T.maxM)}）也還差 <b>${money(T.need - T.maxM)}</b>。可以先用降級或別的升級湊價值，或換一個便宜一點的目標。</p></div>`;
+    return h;
+  }
+  h += `<div class="cands">${T.cands.map((c, k) => tradeCard(c, k === T.bestIdx ? "★ 最划算" : `方案 ${k + 1}`,
+      `給出 ${money(sum(c.give, "m"))}`, k === T.bestIdx ? "best" : "")).join("")}</div></div>`;
+  return h;
+}
+
+function render() {
+  const {rows, unknown, cands} = last;
+  let h = "";
+  if (unknown.length) h += `<div class="card"><p class="note">找不到這些道具，請從選單選：${esc(unknown.join("、"))}</p></div>`;
+  const tot = totals(rows);
+  $("#total").innerHTML = rows.length ? `<div>庫存總價・官方<b class="num">${money(tot.v)}</b>${rows.reduce((s, r) => s + r.qty, 0)} 件</div>
+    <div>庫存總價・市場<b class="num">${money(tot.m)}</b><span class="${cls(tot.pct)}">${sgn(tot.pct)}</span> 跟官方比</div>` : "";
+  if (!rows.length) { $("#out").innerHTML = h + `<div class="card empty">輸入庫存，或按「載入範例庫存」看看效果。</div>`; return; }
+  h += targetHtml();
+  h += `<div class="card"><h2>候選交易</h2><p class="meta">卡片上是「官方價值 → 市場價值」，紅框是被 avoid 的道具。官方 % / 市場 % =（我拿到 − 我給出）÷ 我給出。</p>
+    <div class="cands">${cands.map((c, k) => tradeCard(c, `#${k + 1}`)).join("")
+      || `<p class="meta">沒有找到符合行情的組合。可以多輸入幾件庫存，或換另一種交易方式。</p>`}</div></div>`;
+  h += `<div class="card ai" id="ai"><h2>請 Claude 挑選並說明</h2>${sampleFn
+      ? `<p class="meta">把上面的候選交易和你的庫存交給 Claude，挑出最推薦的 1~3 筆並說明原因（Claude 不會自己重新估價）。</p><button class="btn" id="ask">請 Claude 分析</button><div id="aitext"></div>`
+      : `<p class="meta">這個檢視無法使用 AI 說明（需要在 claude.ai 開啟並允許）。上面的候選交易仍然是依行情計算的結果。</p>`}</div>`;
+  h += `<div class="card"><h2>我的庫存：官方 vs 市場價值</h2><table class="stack"><thead><tr><th>道具</th><th class="n">數量</th><th class="n">官方</th><th class="n">市場</th><th class="n">調整</th><th>原因</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><b>${esc(r.n)}</b><div class="meta">${esc(r.c)}${r.d ? " · duped" : ""}${r.est ? " · 無官方 duped 價，估 80%" : ""}</div></td>
+      <td class="n">${r.qty}</td><td class="n">${money(r.v)}</td><td class="n">${money(r.m)}</td><td class="n ${cls(r.a)}">${sgn(r.a)}</td>
+      <td><div class="chips">${r.f.map(([l, p]) => `<span class="chip">${esc(l)} ${sgn(p)}</span>`).join("")}${r.av.map(a => `<span class="chip avoid">avoid：${esc(a)}</span>`).join("")}</div></td></tr>`).join("")}</tbody>
+    <tfoot><tr><td data-l="">總計</td><td class="n" data-l="數量">${rows.reduce((s, r) => s + r.qty, 0)}</td><td class="n" data-l="官方">${money(tot.v)}</td><td class="n" data-l="市場">${money(tot.m)}</td><td class="n ${cls(tot.pct)}" data-l="調整">${sgn(tot.pct)}</td><td></td></tr></tfoot></table></div>`;
+  $("#out").innerHTML = h;
+  const ask = $("#ask");
+  if (ask) ask.onclick = askClaude;
+}
+
+function md(text) {
+  let out = "", list = false;
+  for (const raw of text.split("\n")) {
+    let l = esc(raw.trimEnd()).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    const b = /^\s*(?:[-*•]|\d+\.)\s+(.*)/.exec(l);
+    if (b) { if (!list) { out += "<ul>"; list = true; } out += `<li>${b[1]}</li>`; continue; }
+    if (list) { out += "</ul>"; list = false; }
+    const hd = /^#{1,4}\s+(.*)/.exec(l);
+    out += hd ? `<h4>${hd[1]}</h4>` : l.trim() ? `<p>${l}</p>` : "";
+  }
+  return out + (list ? "</ul>" : "");
+}
+
+async function askClaude() {
+  const {rows, cands, target: T} = last, n = D.norms, btn = $("#ask"), box = $("#aitext");
+  if (!cands.length && !(T && T.plans.length)) { box.innerHTML = `<p class="meta">沒有候選交易可以分析。</p>`; return; }
+  const side = items => items.map(i => `${i.n}${i.d ? "(duped)" : ""} 官方${money(i.v)}/市場${money(i.m)}`).join(" + ");
+  const tot = totals(rows);
+  const tBlock = !T ? "" : `
+【我想換到】${T.t.n}（${T.t.c}）官方 ${money(T.t.v)}、市場 ${money(T.t.m)}${T.t.av.length ? "｜avoid：" + T.t.av.join("；") : ""}；依行情至少要給出市場價值 ${money(T.need)}
+${T.plans.length ? T.cands.map((c, k) => `方案${k + 1}${k === T.bestIdx ? "（程式判斷最划算）" : ""}：給 ${side(c.give)}｜市場 ${sgn(c.mkt)}｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n")
+  : `庫存不夠，最多 ${T.maxK} 件只有 ${money(T.maxM)}，還差 ${money(T.need - T.maxM)}`}`;
+  const prompt = `你是 Roblox Jailbreak 的交易顧問。以下資料都由程式計算好，請不要自己重新估價或編造數字。
+【資料時間】網頁資料匯出 ${D.generated}；${D.sources.map(s => `${s.name} ${s.time}`).join("；")}；玩家交易截圖 ${D.trade_period[0]} ~ ${D.trade_period[1]} UTC（${D.rated} 筆有明確評價）
+【市場行情】玩家加價用金額算（玩家說 W 的交易中位數，依給出的價值分級）：${normsText()}。市場價值 = 官方價值 ×（1 + Demand、標籤、Discord 玩家評價、投票中建議）
+【我的庫存】總價 官方 ${money(tot.v)}、市場 ${money(tot.m)}（${sgn(tot.pct)}）
+${rows.map(r => `- ${r.n}（${r.c}${r.d ? "，duped" : ""}）×${r.qty}：官方 ${money(r.v)}，市場 ${money(r.m)}（${sgn(r.a)}：${r.f.map(([l, p]) => `${l} ${sgn(p)}`).join("、")}）${r.av.length ? "｜avoid：" + r.av.join("；") : ""}`).join("\n")}
+【候選交易】（官方% / 市場% 是「我拿到 − 我給出」占給出的比例）
+${cands.map((c, k) => `#${k + 1}［${c.mode}］給：${side(c.give)} → 拿：${side(c.get)}｜官方 ${sgn(c.off)}、市場 ${sgn(c.mkt)}（行情 ${sgn(c.norm)}）｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n") || "（無）"}${tBlock}
+請用繁體中文回答，分成三段：
+## 推薦的交易
+${T ? `先回答要換到 ${T.t.n} 該用哪個方案（寫出方案編號）以及值不值得換；再` : ""}從候選中挑出最推薦的 1~3 筆（寫出編號），說明為什麼對我是 W：後勢、好不好換、有沒有避開 avoid 的道具。
+## 庫存建議
+哪些道具應該趁早換掉（被 avoid 或看跌），哪些應該先留著（看漲）。
+## 風險與資料限制
+包含資料時間；推論要寫明是推論。總長度 500 字以內。`;
+  btn.disabled = true; btn.textContent = "分析中…";
+  try {
+    const r = await sampleFn(prompt, {onText: ({text}) => { box.innerHTML = md(text); }});
+    box.innerHTML = md(r.text) + `<p class="meta">由 Claude 根據上面程式算好的候選交易撰寫；改了庫存後請重新分析。</p>`;
+  } catch (e) {
+    box.innerHTML = `<p class="note">${e && e.code === "rate_limited" ? "太頻繁了，請稍等一下再試。" : e && e.code === "not_granted" ? "沒有允許使用 AI。" : "AI 分析失敗：" + esc(e && e.message || e)}</p>`;
+  } finally { btn.disabled = false; btn.textContent = "請 Claude 分析"; }
+}
+
+// ===== 交易評估：雙方 offer → 程式依行情判斷 → Claude 依 Discord 交易資料說明 =====
+const EV = {give: [], get: []};
+let imgOK = false, evAI = null;
+const evN = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const AMBIG = ["texture", "rim", "spoiler", "color", "tirestyle", "tiresticker", "drift", "horn", "vehicle", "furniture", "weaponskin"];
+function lev(a, b) {
+  const m = a.length, n = b.length, d = Array.from({length: m + 1}, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[m][n];
+}
+// 截圖上的名稱 → 道具（和 trade_vision.py 相同順序：同分類完全相同 → 模糊 → 其他分類同名，依常見分類優先）
+function matchName(cat, name, duped) {
+  const d = duped ? 1 : 0, key = evN(name), c = evN(cat);
+  const pool = D.items.filter(i => i.d === d);
+  const inCat = pool.filter(i => evN(i.c) === c);
+  let hit = inCat.find(i => evN(i.n) === key);
+  if (hit) return {it: hit, how: "exact"};
+  const fuzzy = list => {
+    let best = null;
+    for (const i of list) { const k = evN(i.n), r = 1 - lev(k, key) / Math.max(k.length, key.length, 1); if (r >= 0.8 && (!best || r > best.r)) best = {i, r}; }
+    return best && best.i;
+  };
+  hit = fuzzy(inCat);
+  if (hit) return {it: hit, how: "fuzzy"};
+  const same = pool.filter(i => evN(i.n) === key);
+  if (same.length) {
+    same.sort((a, b) => (AMBIG.indexOf(evN(a.c)) + 99) % 99 - (AMBIG.indexOf(evN(b.c)) + 99) % 99);
+    return {it: same[0], how: "other_category"};
+  }
+  hit = fuzzy(pool);
+  return hit ? {it: hit, how: "fuzzy"} : null;
+}
+
+const evUnits = (side, L = EV) => L[side].reduce((s, e) => s + e.qty, 0);
+const evTot = (side, f, L = EV) => L[side].reduce((s, e) => s + e.it[f] * e.qty, 0);
+// 填充物不計價（和報告的分析規則相同）：遊戲在雙方價值差太多時會跳 UNBALANCED 擋下交易，
+// 玩家會放沒什麼價值的小道具（通常是 Hyper Lvl1），或兩邊各放一台相同的車抵銷，只為了過檢查。
+// (a) 兩邊相同的道具互相抵銷；(b) 單件官方價值 ≤ 250K 的道具不計價也不算件數（那一邊還有其他道具時）。
+const FILLER_MAX = 250000;
+function evEffective() {
+  const g = EV.give.map(e => ({it: e.it, qty: e.qty})), r = EV.get.map(e => ({it: e.it, qty: e.qty})), fillers = [];
+  for (const a of g) for (const b of r) if (a.it === b.it && a.qty && b.qty) {
+    const k = Math.min(a.qty, b.qty); a.qty -= k; b.qty -= k;
+    fillers.push(`${a.it.n}${k > 1 ? " ×" + k : ""}（兩邊抵銷）`);
+  }
+  const small = e => e.qty && e.it.v > 0 && e.it.v <= FILLER_MAX;
+  for (const s of [g, r]) if (s.some(e => e.qty && !small(e))) for (const e of s) if (small(e)) {
+    fillers.push(`${e.it.n}${e.qty > 1 ? " ×" + e.qty : ""}`); e.qty = 0;
+  }
+  return {give: g.filter(e => e.qty), get: r.filter(e => e.qty), fillers};
+}
+const isFiller = it => it.v > 0 && it.v <= FILLER_MAX;
+function evSave() { try { localStorage.setItem("jb-eval", JSON.stringify({give: EV.give.map(e => [e.it.k, e.it.d, e.qty]), get: EV.get.map(e => [e.it.k, e.it.d, e.qty])})); } catch (e) {} }
+function evLoad() {
+  try {
+    const s = JSON.parse(localStorage.getItem("jb-eval") || "{}");
+    for (const side of ["give", "get"]) for (const [k, d, q] of s[side] || []) {
+      const it = D.items.find(i => i.k === k && i.d === d); if (it) EV[side].push({it, qty: q});
+    }
+  } catch (e) {}
+}
+function evAdd(side, it, qty = 1) {
+  const same = EV[side].find(e => e.it === it);
+  if (same) same.qty = Math.min(9, same.qty + qty);
+  else if (EV[side].length < 9) EV[side].push({it, qty: Math.max(1, Math.min(9, qty))});
+  evAI = null; evRender();
+}
+
+// 程式判斷：依 Discord 行情（升級多付、降級多拿）算出「合理的拿到價值」，比較實際拿到的市場價值
+function evJudge() {
+  const X = evEffective();   // 拿掉填充物後的雙方道具
+  const gm = evTot("give", "m", X), rm = evTot("get", "m", X), gv = evTot("give", "v", X), rv = evTot("get", "v", X);
+  const gn = evUnits("give", X), rn = evUnits("get", X);
+  const giveAvoid = X.give.length && X.give.every(e => e.it.av.length);
+  const shape = gn > rn ? "升級" : rn > gn ? "降級" : "件數相同";
+  // 雙方比對（金額）：每件道具 = 官方價值 ± 它自己的加減項（搶手、avoid、obtainable 半價…）＝ 市場價值；
+  // 再加上交易形態的行情（W／L 分界點，依給出的官方價值分級）：升級要 OP、降級多拿、件數相同約等值
+  const key = shape === "升級" ? "up" : shape === "降級" ? "down" : "same";
+  const nf = normFor(key, gv);
+  const normAmt = key === "up" ? -nf.amt : key === "down" ? (giveAvoid ? 0 : nf.amt) : nf.amt;
+  const fair = gm + normAmt, diff = rm - fair, band = D.norms.band;
+  // 各道具的加減項（市場價值 − 官方價值），列給使用者看
+  const adjOf = side => X[side].filter(e => e.it.m !== e.it.v).map(e => ({n: e.it.n, qty: e.qty, amt: (e.it.m - e.it.v) * e.qty,
+    why: e.it.f.filter(([, x]) => x).map(([l, x]) => `${l} ${sgn(x)}`).join("、")}));
+  const curOP = gm - rm;   // 你目前多給了多少（負數 = 你拿得比給的多）
+  const vs = fair ? +((rm / fair - 1) * 100).toFixed(1) : 0;
+  const verdict = diff >= band ? "W" : diff <= -band ? "L" : "F";
+  const flags = [];
+  for (const e of X.get) {
+    if (e.it.av.length) flags.push(`拿到的 ${e.it.n} 被 avoid（${e.it.av[0]}），之後不好換出`);
+    if (e.it.ob) flags.push(`拿到的 ${e.it.n} 是 obtainable，通常換不到 limited`);
+    if (e.it.o < 0) flags.push(`拿到的 ${e.it.n} 後勢看跌（${sgn(e.it.o)}）`);
+  }
+  for (const e of X.give) {
+    if (e.it.o >= 5) flags.push(`給出的 ${e.it.n} 後勢看漲（${sgn(e.it.o)}），換出去等於放棄上漲`);
+    if (e.it.av.length) flags.push(`給出的 ${e.it.n} 被 avoid，能換出去是加分`);
+  }
+  const recvAppeal = EV.get.length ? appeal(EV.get.flatMap(e => Array(e.qty).fill(e.it))) : 1;
+  return {gm, rm, gv, rv, gn, rn, shape, fair, diff, band, vs, verdict, flags: uniq(flags), recvAppeal,
+    off: gv ? +((rv - gv) / gv * 100).toFixed(1) : 0, mkt: gm ? +((rm - gm) / gm * 100).toFixed(1) : 0,
+    norm: normAmt, normN: nf.n, tier: nf.label, giveAvoid, key, curOP, adjGive: adjOf("give"), adjGet: adjOf("get"),
+    fillers: X.fillers};
+}
+
+// 依據 1：每個道具在 Discord 評價交易中的表現
+function itemStats(k) {
+  let gW = 0, gN = 0, rW = 0, rN = 0;
+  for (const [, top, bot, v] of D.trades) {
+    if (top.some(x => x[0] === k)) { gN++; gW += v === "W"; }
+    if (bot.some(x => x[0] === k)) { rN++; rW += v === "W"; }
+  }
+  return {gW, gN, rW, rN};
+}
+// 依據 2：類似交易（共同道具占這筆交易價值越多越相似；道具在同一側再加分）
+function similarTrades(limit = 10) {
+  const tot = evTot("give", "v") + evTot("get", "v") || 1;
+  const share = new Map();
+  for (const side of ["give", "get"]) for (const e of EV[side]) share.set(e.it.k, {w: e.it.v * e.qty / tot, side});
+  const out = [];
+  D.trades.forEach((t, idx) => {
+    const [date, top, bot, v, g] = t;
+    let s = 0;
+    for (const [k] of top) { const x = share.get(k); if (x) s += x.w * (x.side === "give" ? 1.5 : 1); }
+    for (const [k] of bot) { const x = share.get(k); if (x) s += x.w * (x.side === "get" ? 1.5 : 1); }
+    if (s >= 0.15) out.push({idx, date, top, bot, v, g, s});
+  });
+  return out.sort((a, b) => b.s - a.s || (a.date < b.date ? 1 : -1)).slice(0, limit)
+    .map((t, i) => ({...t, id: "E" + (i + 1)}));
+}
+const keyName = k => k.split("|").slice(1).join("|");
+const sideText = arr => arr.map(([k, q, d, v]) => `${keyName(k)}${d ? "(duped)" : ""}${q > 1 ? "×" + q : ""} ${money(v)}`).join(" + ");
+
+function evChips(side) {
+  return EV[side].map((e, i) => `<div class="c ${e.it.av.length ? "bad" : ""}"><em>${esc(e.it.c)}${e.it.d ? " · duped" : ""}${e.it.ob ? " · obtainable 半價" : ""}${isFiller(e.it) ? " · 填充物" : ""}</em>
+    <b>${esc(e.it.n)}${e.qty > 1 ? " ×" + e.qty : ""}</b>${money(e.it.v * e.qty)} → ${money(e.it.m * e.qty)}
+    <button class="rm" data-side="${side}" data-i="${i}" aria-label="移除 ${esc(e.it.n)}">×</button></div>`).join("")
+    || `<span class="meta">還沒有道具</span>`;
+}
+
+function evRender() {
+  evSave();
+  for (const side of ["give", "get"]) {
+    const box = document.querySelector(`.side[data-s=${side}]`);
+    box.querySelector(".list").innerHTML = evChips(side);
+    box.querySelector(".sum").innerHTML = EV[side].length
+      ? `官方 <b class="num">${money(evTot(side, "v"))}</b>　市場 <b class="num">${money(evTot(side, "m"))}</b>　${evUnits(side)} 件`
+        + (EV[side].some(e => e.it.ob) ? `<div>含 obtainable：市場價值以官方的 50% 計算（Roadster、Eclaire 各 250K）</div>` : "") : "";
+  }
+  document.querySelectorAll("#ev .rm").forEach(b => b.onclick = () => { EV[b.dataset.side].splice(+b.dataset.i, 1); evAI = null; evRender(); });
+  const out = $("#evOut");
+  if (!EV.give.length || !EV.get.length) { out.innerHTML = `<p class="meta" style="margin-top:10px">雙方都至少要有一件道具，才能評估。</p>`; return; }
+  const J = evJudge(), sim = similarTrades();
+  const fillerNote = J.fillers.length ? `<p class="meta" style="margin-top:8px">填充物（不計價、不算件數）：${esc(J.fillers.join("、"))}。這類道具只是為了通過遊戲的 UNBALANCED 檢查。</p>` : "";
+  const simW = sim.filter(t => t.v === "W").length;
+  const vName = {W: "W（對你有利）", F: "F（大約公平）", L: "L（對你不利）"};
+  let h = `<div class="evgrid">
+    <div class="verdict v${J.verdict}"><small>程式依行情判斷</small><b class="num">${J.verdict}</b><span>${vName[J.verdict]}</span></div>
+    <div class="stats evstats"><span>官方<b class="num ${cls(J.off)}">${sgn(J.off)}</b></span><span>市場<b class="num ${cls(J.mkt)}">${sgn(J.mkt)}</b></span>
+      <span>比行情<b class="num ${cls(J.diff)}">${J.diff >= 0 ? "+" : "−"}${money(Math.abs(J.diff))}</b></span></div></div>
+    <div class="evcalc">
+      <p class="evbottom">${J.verdict === "F" ? "✅ 差不多合理，雙方都不需要再加。"
+        : J.verdict === "L" ? `⚠️ 要合理的話，<b>對方還要再加約 ${money(-J.diff)}</b>（或你少給 ${money(-J.diff)}）。`
+        : `👍 對你有利：比合理多拿約 <b>${money(J.diff)}</b>。對方可能會要求你補一點才肯換。`}</p>
+      <ol class="meta">
+        <li><b>雙方價值（官方 ± 各道具加減項）</b>：你給出 ${money(J.gv)} → <b>${money(J.gm)}</b>；你拿到 ${money(J.rv)} → <b>${money(J.rm)}</b>。
+          ${[...J.adjGive.map(a => `給出的 ${esc(a.n)}${a.qty > 1 ? " ×" + a.qty : ""} ${signedMoney(a.amt)}（${esc(a.why)}）`),
+             ...J.adjGet.map(a => `拿到的 ${esc(a.n)}${a.qty > 1 ? " ×" + a.qty : ""} ${signedMoney(a.amt)}（${esc(a.why)}）`)].join("；") || "沒有道具需要加減。"}</li>
+        <li><b>交易形態</b>：${J.shape}（你給 ${J.gn} 件、拿 ${J.rn} 件），給出 ${esc(J.tier)} 級距。
+          ${J.key === "up" ? `升級的一方一般要 <b>OP 約 ${money(-J.norm)}</b>；你這筆${J.curOP >= 0 ? `目前 OP 了 ${money(J.curOP)}` : `反而少給了 ${money(-J.curOP)}`}。`
+          : J.key === "down" ? (J.giveAvoid ? "你給出的道具被 avoid，降級時通常拿不到加價，等值就算合理。" : `降級的一方一般能<b>多拿約 ${money(J.norm)}</b>；你這筆${J.curOP <= 0 ? `目前多拿了 ${money(-J.curOP)}` : `反而多給了 ${money(J.curOP)}`}。`)
+          : `件數相同時一般${sameText(J.norm)}。`}
+          （依據：${J.normN} 筆 Discord W／L 交易的分界點）</li>
+        <li><b>合理的拿到價值</b>約 <b>${money(J.fair)}</b>，你拿到 <b>${money(J.rm)}</b>，${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}；差距在 ${money(J.band)}（一個加價單位）以內算 F。拿到的道具好換程度：${appealText(J.recvAppeal)}。</li>
+      </ol>
+      ${fillerNote}
+      <p class="meta">玩家加價（OP）是用金額算的（遊戲裡以 500K～1M 為單位），所以這裡用金額比較、不用 %。行情 = 玩家說 W 和說 L 的分界點，也就是雙方都覺得合理的位置。</p>
+    </div>
+    ${J.flags.length ? `<ul class="flags">${J.flags.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}`;
+  h += `<h3>類似的 Discord 交易（${sim.length} 筆，玩家說 W ${simW}、L ${sim.length - simW}）</h3>`;
+  h += sim.length ? `<table class="stack"><thead><tr><th>#</th><th>日期</th><th>發文者給出</th><th>發文者拿到</th><th class="n">官方</th><th>玩家</th></tr></thead><tbody>
+    ${sim.map(t => `<tr><td data-l="#">${t.id}</td><td data-l="日期">${esc(t.date.slice(5))}</td><td data-l="給出">${esc(sideText(t.top))}</td><td data-l="拿到">${esc(sideText(t.bot))}</td>
+      <td class="n ${cls(t.g)}" data-l="官方">${sgn(t.g)}</td><td data-l="玩家"><b class="${t.v === "W" ? "up" : "down"}">${t.v}</b></td></tr>`).join("")}</tbody></table>`
+    : `<p class="meta">資料裡沒有含這些道具的評價交易，AI 判斷的依據會比較少。</p>`;
+  h += `<div class="ai">${sampleFn ? `<button class="btn" id="evAsk">請 Claude 根據資料評斷</button>` : `<p class="meta">這個檢視無法使用 AI（需要在 claude.ai 開啟並允許）。上面的程式判斷仍然有效。</p>`}<div id="evAI"></div></div>`;
+  out.innerHTML = h;
+  if (evAI) $("#evAI").innerHTML = evAI;
+  const ask = $("#evAsk"); if (ask) ask.onclick = () => evAsk(J, sim);
+}
+
+function evFacts(J, sim) {
+  const line = e => {
+    const i = e.it, p = D.prices[i.k], s = itemStats(i.k);
+    const price = !i.d && p && p[0] >= 5 ? `玩家報價（單件換它時對方給的官方價值）P25 ${money(p[1])}／P50 ${money(p[2])}／P75 ${money(p[3])}（${p[0]} 筆），中位 overpay ${sgn(p[4])}${p[5] != null && p[6] != null ? `，overpay 從 ${sgn(p[6])} 變成 ${sgn(p[5])}` : ""}`
+      : `玩家報價：資料不足（${p && !i.d ? p[0] : 0} 筆，少於 5 筆，請不要引用玩家報價或 overpay）`;
+    const stat = `含它的評價交易：它在給出側 ${s.gN} 筆（玩家說 W ${s.gN ? Math.round(s.gW / s.gN * 100) : 0}%）、在拿到側 ${s.rN} 筆（W ${s.rN ? Math.round(s.rW / s.rN * 100) : 0}%）`;
+    return `- ${i.n}（${i.c}${i.d ? "，duped" : ""}${i.ob ? "，obtainable" : ""}）×${e.qty}：官方 ${money(i.v)}，市場 ${money(i.m)}（${sgn(i.a)}：${i.f.map(([l, x]) => `${l} ${sgn(x)}`).join("、") || "無調整"}）｜Demand ${i.dm}｜標籤 ${i.t.join("、") || "無"}｜後勢 ${sgn(i.o)}${i.av.length ? "｜avoid：" + i.av.join("；") : ""}｜${price}｜${stat}`;
+  };
+  return `【資料時間】${D.generated}；玩家交易 ${D.trade_period[0]} ~ ${D.trade_period[1]} UTC（${D.rated} 筆有 W／L）
+【行情】玩家加價用金額算（玩家說 W 的交易中位數，依給出的價值分級）：${normsText()}
+【這筆的行情】${J.shape}，給出 ${J.tier} 級距，行情${J.key === "up" ? `要 OP ${money(-J.norm)}` : J.key === "down" ? `多拿 ${money(J.norm)}` : sameText(J.norm)}；合理的拿到市場價值 ${money(J.fair)}，實際拿到 ${money(J.rm)}（${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}）；${J.verdict === "F" ? "雙方都不需要再加" : J.verdict === "L" ? `對方還要再加約 ${money(-J.diff)}` : `對你有利，多拿約 ${money(J.diff)}`}
+【各道具加減項】${[...J.adjGive.map(a => `給出 ${a.n} ${signedMoney(a.amt)}`), ...J.adjGet.map(a => `拿到 ${a.n} ${signedMoney(a.amt)}`)].join("；") || "無"}
+【我給出】官方 ${money(J.gv)}、市場 ${money(J.gm)}，${J.gn} 件
+${EV.give.map(line).join("\n")}
+【我拿到】官方 ${money(J.rv)}、市場 ${money(J.rm)}，${J.rn} 件
+${EV.get.map(line).join("\n")}
+【程式判斷】${J.shape}交易；合理拿到市場價值 ${money(J.fair)}，實際 ${money(J.rm)}（比行情${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}，差距 ${money(J.band)} 以內算 F）→ ${J.verdict}；官方 ${sgn(J.off)}、市場 ${sgn(J.mkt)}；拿到的道具好換程度 ${appealText(J.recvAppeal)}
+${J.flags.length ? "【注意事項】" + J.flags.join("；") : ""}
+【類似的 Discord 交易】（發文者給出 → 拿到｜官方算賺賠｜玩家評價）
+${sim.map(t => `${t.id}（${t.date}）${sideText(t.top)} → ${sideText(t.bot)}｜${sgn(t.g)}｜${t.v}`).join("\n") || "（沒有）"}`;
+}
+
+async function evAsk(J, sim) {
+  const btn = $("#evAsk"), box = $("#evAI");
+  const prompt = `你是 Roblox Jailbreak 交易社群裡很有經驗的玩家，要替「我」判斷下面這筆交易是 W、F 還是 L。
+規則：
+- 只能根據下面的資料判斷；數字都由程式算好，不要自己重新估價或編造數字、道具、交易。
+- 每個理由都要寫出依據：引用類似交易的編號（例如 E3）或上面列出的具體數字（市場價值、玩家報價、W 比例、行情…）。
+- 程式判斷是依 Discord 行情算的基準；你可以不同意，但要說明哪些依據讓你改變判斷。
+- 依據太少（類似交易很少、玩家報價資料不足）時，信心要寫「低」，不要硬下結論。
+- 寫「資料不足」的數字不要引用。
+${evFacts(J, sim)}
+
+只輸出 JSON：
+{"verdict":"W 或 F 或 L","confidence":"高 或 中 或 低","summary":"一兩句結論",
+ "reasons":[{"text":"理由（繁體中文，40 字以內）","evidence":["E3","市場價值"]}],
+ "counter":"如果是 L 或 F，怎麼調整比較合理（只用上面的道具與數字；W 就寫空字串）",
+ "risks":["風險或資料限制"]}`;
+  btn.disabled = true; btn.textContent = "Claude 分析中…"; box.innerHTML = "";
+  try {
+    const r = await sampleFn.json(prompt);
+    const ids = new Set(sim.map(t => t.id));
+    if (!r || !["W", "F", "L"].includes(String(r.verdict).trim().toUpperCase()) || !Array.isArray(r.reasons) || !r.reasons.length)
+      throw {message: "AI 回傳的格式不完整，已忽略這次結果"};
+    const v = String(r.verdict).trim().toUpperCase();
+    const reasons = r.reasons.filter(x => x && x.text).map(x => {
+      const ev = (Array.isArray(x.evidence) ? x.evidence : []).map(String);
+      const bad = ev.filter(e => /^E\d+$/.test(e) && !ids.has(e));   // 編造的交易編號
+      return `<li>${esc(x.text)} ${ev.filter(e => !bad.includes(e)).map(e => `<span class="chip">${esc(e)}</span>`).join(" ")}${bad.length ? ` <span class="chip avoid">不存在的依據 ${esc(bad.join("、"))}</span>` : ""}${ev.length ? "" : ` <span class="chip avoid">沒有附依據</span>`}</li>`;
+    });
+    evAI = `<div class="verdict v${v} sm"><small>Claude 評斷</small><b class="num">${v}</b><span>信心 ${esc(r.confidence || "?")}${v !== J.verdict ? `｜和程式判斷（${J.verdict}）不同` : ""}</span></div>
+      <p>${esc(r.summary || "")}</p><h4>理由與依據</h4><ul>${reasons.join("")}</ul>
+      ${r.counter ? `<h4>建議調整</h4><p>${esc(r.counter)}</p>` : ""}
+      ${Array.isArray(r.risks) && r.risks.length ? `<h4>風險與限制</h4><ul>${r.risks.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      <p class="meta">Claude 只根據上面的程式計算與 Discord 交易資料判斷；E 編號對應「類似的 Discord 交易」表格。改了道具後請重新評斷。</p>`;
+    box.innerHTML = evAI;
+  } catch (e) {
+    box.innerHTML = `<p class="note">${e && e.code === "rate_limited" ? "太頻繁了，請稍等一下再試。" : e && e.code === "not_granted" ? "沒有允許使用 AI。" : "AI 評斷失敗：" + esc(e && e.message || e)}</p>`;
+  } finally { btn.disabled = false; btn.textContent = "請 Claude 根據資料評斷"; }
+}
+
+// 截圖：Claude 看圖辨識雙方道具，再由程式對到官方價值表
+async function evShot(blob) {
+  const msg = $("#shotMsg");
+  if (!sampleFn || !imgOK) { msg.textContent = "這個檢視無法使用 AI 看圖，請手動加入道具。"; return; }
+  if (!blob || !/^image\//.test(blob.type)) { msg.textContent = "請貼上圖片。"; return; }
+  msg.textContent = "Claude 辨識截圖中…";
+  const prompt = `這是 Roblox Jailbreak 的交易截圖。請判斷版面並列出雙方道具，只輸出 JSON：
+{"layout":"game_window 或 calculator 或 other","top":[{"category":"Vehicle","name":"Orion M42","quantity":1,"duped":false}],"bottom":[...],"note":""}
+規則：game_window（遊戲交易視窗）top = 上方區塊、bottom = 下方區塊；calculator（交易計算機網站）top = YOU GIVE／Your Offer、bottom = YOU RECEIVE／Their Offer。
+category 照卡片上印的分類（Vehicle、Color、Rim、Spoiler、Texture、Tire Style、Tire Sticker、Drift、Horn、Furniture、Weapon Skin），不要因為名稱像車就填 Vehicle。
+name 照畫面上的字抄；quantity 有標示數量才填，否則 1；卡片標示 duped 才填 true。空白格、加號格不要列；忽略玩家名稱與聊天。`;
+  try {
+    const r = await sampleFn.json(prompt, {images: [blob]});
+    if (!r || r.layout === "other") { msg.textContent = "看起來不是交易截圖。"; return; }
+    EV.give = []; EV.get = []; const miss = [], fz = [];
+    for (const [side, list] of [["give", r.top], ["get", r.bottom]]) for (const x of list || []) {
+      const m = matchName(x.category, x.name, x.duped === true);
+      if (!m) { miss.push(`${x.name}（${x.category}）`); continue; }
+      if (m.how !== "exact") fz.push(`${x.name} → ${m.it.n}（${m.it.c}）`);
+      evAdd(side, m.it, Math.max(1, +x.quantity || 1));
+    }
+    msg.textContent = `已填入：給出 ${EV.give.length} 種、拿到 ${EV.get.length} 種。` +
+      (fz.length ? `　自動修正：${fz.join("、")}。` : "") + (miss.length ? `　對不到官方表（請手動加入）：${miss.join("、")}。` : "") + "　請確認道具正確。";
+    evRender();
+  } catch (e) {
+    msg.textContent = e && e.code === "rate_limited" ? "太頻繁了，請稍等一下再試。" : "辨識失敗：" + (e && e.message || e);
+  }
+}
+
+// 道具滑動清單（交易評估、庫存共用）：勾 duped 時列 duped 版本與價值；依官方價值由高到低，可搜尋、滑動，點一下選取
+function bindPicker(t, c, pick, onPick) {
+  let shown = [];
+  const render = () => {
+    const s = t.value.trim().toLowerCase(), d = c.checked ? 1 : 0;
+    shown = D.items.filter(i => i.d === d && i.v && (!s || i.n.toLowerCase().includes(s) || i.c.toLowerCase().includes(s)))
+      .sort((a, b) => b.v - a.v || a.n.localeCompare(b.n));
+    pick.innerHTML = shown.map((i, n) => `<div class="pr" role="option" tabindex="0" data-n="${n}">
+      <span class="pn">${esc(i.n)}${i.d ? " (duped)" : ""} <small>${esc(i.c)}</small></span>
+      ${i.ob ? '<span class="pb">obtainable 半價</span>' : ""}${i.av.length ? '<span class="pb">avoid</span>' : ""}
+      <span class="pv">${money(i.v)}</span></div>`).join("") || '<div class="pr" style="cursor:default;color:#9aa0ab">找不到符合的道具</div>';
+  };
+  pick.addEventListener("click", e => { const r = e.target.closest(".pr[data-n]"); if (r) onPick(shown[+r.dataset.n]); });
+  pick.addEventListener("keydown", e => { const r = e.target.closest(".pr[data-n]"); if (r && e.key === "Enter") onPick(shown[+r.dataset.n]); });
+  t.addEventListener("input", render);
+  c.addEventListener("change", render);
+  // 搜尋框按 Enter：選清單第一個
+  t.addEventListener("keydown", e => { if (e.key === "Enter" && shown[0]) { onPick(shown[0]); t.value = ""; render(); } });
+  render();
+}
+
+function invPickerInit() {
+  const box = $("#invPick"), [t, q, c] = box.querySelectorAll(".addrow input");
+  bindPicker(t, c, box.querySelector(".pick"), it => {
+    // 庫存裡已經有同一件（同 duped）就加數量，否則新增一列
+    const row = [...document.querySelectorAll(".inv-row")].find(r => {
+      const [rt, , rc] = r.querySelectorAll("input"); return find(rt.value.trim(), rc.checked) === it;
+    });
+    if (row) { const rq = row.querySelectorAll("input")[1]; rq.value = Math.min(20, (+rq.value || 1) + (+q.value || 1)); }
+    else addRow({item: `${it.n} | ${it.c}`, qty: +q.value || 1, duped: !!it.d});
+    q.value = 1; schedule();
+  });
+}
+
+function targetPickerInit() {
+  const box = $("#targetPick"), t = box.querySelector("input[type=search]");
+  const clean = document.createElement("input"); clean.type = "checkbox";   // 目標只選 clean
+  bindPicker(t, clean, box.querySelector(".pick"), it => { setTarget(`${it.n} | ${it.c}`); schedule(); });
+}
+
+function evInit() {
+  invPickerInit();
+  targetPickerInit();
+  for (const side of ["give", "get"]) {
+    const box = document.querySelector(`.side[data-s=${side}]`);
+    const [t, q, c] = box.querySelectorAll(".addrow input");
+    bindPicker(t, c, box.querySelector(".pick"), it => { evAdd(side, it, +q.value || 1); q.value = 1; });
+  }
+  $("#evSwap").onclick = () => { [EV.give, EV.get] = [EV.get, EV.give]; evAI = null; evRender(); };
+  $("#evClear").onclick = () => { EV.give = []; EV.get = []; evAI = null; $("#shotMsg").textContent = ""; evRender(); };
+  const drop = $("#drop");
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("on"));
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); evShot(e.dataTransfer.files[0]); });
+  $("#shot").addEventListener("change", e => { evShot(e.target.files[0]); e.target.value = ""; });
+  document.addEventListener("paste", e => {
+    const f = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+    if (f) { e.preventDefault(); evShot(f.getAsFile()); }
+  });
+  evLoad(); evRender();
+}
+
+function header() {
+  const g = parseLocal(D.generated), hrs = g ? (Date.now() - g) / 36e5 : 0;
+  const stale = hrs > D.settings.stale_hours;
+  $("#fresh").innerHTML = `<span class="${stale ? "warn" : ""}">資料時間 ${esc(D.generated)}${g ? `（${hrs < 1 ? "1 小時內" : Math.floor(hrs) + " 小時前"}）` : ""}${stale ? " · 偏舊" : ""}</span>
+    <span>Discord 交易 ${esc(D.trade_period[0])} ~ ${esc(D.trade_period[1])} UTC · ${D.rated} 筆有評價</span>`;
+  const n = D.norms;
+  $("#norm").innerHTML = `<div>升級一般要 OP${n.tiers.map(t => `<b class="num" style="font-size:18px">${money(t.up)}</b><small>給出 ${esc(t.label)}（${t.up_n} 筆）</small>`).join("")}</div>
+    <div>降級一般多拿${n.tiers.map(t => `<b class="num" style="font-size:18px">${money(t.down)}</b><small>給出 ${esc(t.label)}（${t.down_n} 筆）</small>`).join("")}</div>`;
+}
+
+document.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", schedule));
+$("#clearInv").onclick = () => { $("#inv").innerHTML = ""; schedule(); };
+const setTarget = text => { $("#target").value = text; $("#targetSel").innerHTML = text ? `目前目標：<b>${esc(text)}</b>` : "目前目標：（未選）"; };
+$("#clearTarget").onclick = () => { setTarget(""); schedule(); };
+try { setTarget(localStorage.getItem("jb-target") || ""); } catch (e) {}
+$("#sample").onclick = () => { $("#inv").innerHTML = ""; SAMPLE.forEach(addRow); schedule(); };
+
+fetch("data.json").then(r => r.json()).then(data => {
+  D = data;
+  for (const i of D.items) byKey.set(`${i.c.toLowerCase()}|${i.n.toLowerCase()}|${i.d}`, i);
+  $("#items").innerHTML = D.items.filter(i => !i.d).map(i => `<option value="${esc(i.n)} | ${esc(i.c)}">${money(i.v)}${i.dm ? " · " + esc(i.dm) : ""}</option>`).join("");
+  header();
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem("jb-inventory") || "[]"); } catch (e) {}
+  saved.filter(e => e.item).forEach(addRow);
+  compute();
+  evInit();
+}).catch(e => { $("#out").innerHTML = `<div class="card"><p class="note">資料讀取失敗：${esc(e.message)}</p></div>`; });
+
+if (window.claude && claude.use) claude.use("sample").then(async s => {
+  sampleFn = s;
+  try { imgOK = !!(s && (await s.limits()).images); } catch (e) { imgOK = false; }
+  if (last) render();
+  if (D) evRender();
+}).catch(() => {});
+}
+</script>
+</body>
+</html>
