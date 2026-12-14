@@ -173,6 +173,14 @@ tfoot td{font-weight:600;border-bottom:0}
 .evstats{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;align-content:center}
 .flags{margin:6px 0;padding-left:1.2em;font-size:14px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--mute)}.stack td:empty{display:none}}
+/* 右下角「回到頂部」：往下捲超過 400px 才出現（和報告同款） */
+#to-top{position:fixed;right:24px;bottom:24px;z-index:50;display:inline-flex;align-items:center;gap:6px;
+font-size:14px;line-height:1;padding:12px 18px;min-height:44px;border-radius:9999px;background:var(--primary);color:#fff;
+box-shadow:0 8px 24px rgba(0,55,112,.16),0 2px 6px rgba(0,55,112,.08);
+opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .2s,transform .2s,background .15s}
+#to-top.show{opacity:1;transform:none;pointer-events:auto}
+#to-top:hover{background:var(--primary-deep)}#to-top:active{background:var(--primary-press)}
+@media(max-width:768px){#to-top{right:16px;bottom:16px}}
 /* MOTION:START */
 /* ═══ 動態過渡（Apple-style）：只動 transform／opacity ═══ */
 :root{--ease:cubic-bezier(.28,.11,.32,1);--t-in:.45s;--t-out:.3s;--t-press:.12s}
@@ -1009,6 +1017,17 @@ if (window.claude && claude.use) claude.use("sample").then(async s => {
   if (D) evRender();
 }).catch(() => {});
 }
+</script>
+<button id="to-top" type="button" aria-label="回到頂部">↑ 回到頂部</button>
+<script>
+// 往下捲超過 400px 才出現；點了平滑捲回頂部（和報告同一顆）
+(() => {
+  const btn = document.getElementById("to-top");
+  const update = () => btn.classList.toggle("show", window.scrollY > 400);
+  window.addEventListener("scroll", update, {passive: true});
+  update();
+  btn.addEventListener("click", () => window.scrollTo({top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}));
+})();
 </script>
 <!-- MOTION:START -->
 <script>
