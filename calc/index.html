@@ -398,7 +398,7 @@ function normFor(shape, giveValue) {
 }
 const sameText = x => x > 0 ? `拿到要多 ${money(x)}` : x < 0 ? `可以少拿 ${money(-x)}` : "等值";
 const normsText = () => D.norms.tiers.map(t => `給出 ${t.label}：升級一般要 OP ${money(t.up)}（${t.up_n} 筆）、降級一般多拿 ${money(t.down)}（${t.down_n} 筆）、件數相同${sameText(t.same)}（${t.same_n} 筆）`).join("；")
-  + `；和合理價值差在 ${money(D.norms.band)} 以內算 F`;
+  + `；只判 W／L，和合理價值差在 ${money(D.settings.close_band ?? D.norms.band)} 以內算「差很少」`;
 const signedMoney = x => (x > 0 ? "+" : x < 0 ? "−" : "") + money(Math.abs(x));
 
 function upgrades(units) {
@@ -439,9 +439,10 @@ function downgrades(units) {
     seen.add(u.k + u.d);
     const pool = recv.filter(m => m.v >= 0.05 * u.v && m.v <= 0.85 * u.v && m.k !== u.k)
       .sort((a, b) => b.l - a.l || b.o - a.o || demandIdx(b) - demandIdx(a)).slice(0, S.pool);
-    const amt = u.av.length ? 0 : normFor("down", u.v).amt, prem = u.m ? +(amt / u.m * 100).toFixed(1) : 0;
-    const lo = u.av.length ? u.m * 0.95 : u.m + amt;
-    const hi = u.av.length ? u.m * 1.02 : u.m + amt + u.m * S.premium_span / 100;
+    const eq = u.av.length && u.v >= (S.avoid_down_min ?? 0);   // 20M 以上被 avoid：只求等值換出
+    const amt = eq ? 0 : normFor("down", u.v).amt, prem = u.m ? +(amt / u.m * 100).toFixed(1) : 0;
+    const lo = eq ? u.m * 0.95 : u.m + amt;
+    const hi = eq ? u.m * 1.02 : u.m + amt + u.m * S.premium_span / 100;
     const cs = [];
     for (let k = 2; k <= S.max_get; k++)
       for (const c of combosRep(pool.length, k)) {
@@ -455,7 +456,8 @@ function downgrades(units) {
   }
   return best.sort((a, b) => b.score - a.score).slice(0, S.top_n).map(({items, u, prem}) => {
     const notes = [];
-    if (u.av.length) notes.push(`${u.n} 被 avoid（${u.av[0]}），降級時通常拿不到溢價，只求等值換出`);
+    if (u.av.length && u.v >= (S.avoid_down_min ?? 0)) notes.push(`${u.n} 被 avoid（${u.av[0]}），降級時通常拿不到溢價，只求等值換出`);
+    else if (u.av.length) notes.push(`${u.n} 被 avoid（${u.av[0]}），可能比較難找到願意換的人`);
     if (u.o >= 5) notes.push(`注意：${u.n} 後勢看漲（${sgn(u.o)}），可以考慮先留著`);
     const ups = uniq(items.filter(i => i.o > 0).map(i => i.n));
     if (ups.length) notes.push("拿到看漲的：" + ups.join("、"));
@@ -713,7 +715,8 @@ function evJudge() {
   const X = evEffective();   // 拿掉填充物後的雙方道具
   const gm = evTot("give", "m", X), rm = evTot("get", "m", X), gv = evTot("give", "v", X), rv = evTot("get", "v", X);
   const gn = evUnits("give", X), rn = evUnits("get", X);
-  const giveAvoid = X.give.length && X.give.every(e => e.it.av.length);
+  // 給出的全是 avoid 道具時，降級「只求等值」只用在 20M 以上（D.settings.avoid_down_min；20M 以下照一般行情比較準）
+  const giveAvoid = X.give.length && X.give.every(e => e.it.av.length) && gv >= (D.settings.avoid_down_min ?? 0);
   const shape = gn > rn ? "升級" : rn > gn ? "降級" : "件數相同";
   // 雙方比對（金額）：每件道具 = 官方價值 ± 它自己的加減項（搶手、avoid、obtainable 半價…）＝ 市場價值；
   // 再加上交易形態的行情（W／L 分界點，依給出的官方價值分級）：升級要 OP、降級多拿、件數相同約等值
@@ -726,7 +729,10 @@ function evJudge() {
     why: e.it.f.filter(([, x]) => x).map(([l, x]) => `${l} ${sgn(x)}`).join("、")}));
   const curOP = gm - rm;   // 你目前多給了多少（負數 = 你拿得比給的多）
   const vs = fair ? +((rm / fair - 1) * 100).toFixed(1) : 0;
-  const verdict = diff >= band ? "W" : diff <= -band ? "L" : "F";
+  // CAL 第二版：只判 W／L（玩家幾乎不會說 F），差距在 close_band 以內標「差很少」；WOULD／WOULDN'T 另外看好不好脫手
+  const verdict = diff >= 0 ? "W" : "L", close = Math.abs(diff) < (D.settings.close_band ?? band);
+  const row = e => ({n: e.it.n, c: e.it.c, m: e.it.m * e.qty, q: e.qty, av: e.it.av, o: e.it.o, t: e.it.t || []});
+  const would = evWould(X.give.map(row), X.get.map(row), verdict, diff);
   const flags = [];
   for (const e of X.get) {
     if (e.it.av.length) flags.push(`拿到的 ${e.it.n} 被 avoid（${e.it.av[0]}），之後不好換出`);
@@ -738,10 +744,69 @@ function evJudge() {
     if (e.it.av.length) flags.push(`給出的 ${e.it.n} 被 avoid，能換出去是加分`);
   }
   const recvAppeal = EV.get.length ? appeal(EV.get.flatMap(e => Array(e.qty).fill(e.it))) : 1;
-  return {gm, rm, gv, rv, gn, rn, shape, fair, diff, band, vs, verdict, flags: uniq(flags), recvAppeal,
+  return {gm, rm, gv, rv, gn, rn, shape, fair, diff, band, vs, verdict, close, would, flags: uniq(flags), recvAppeal,
     off: gv ? +((rv - gv) / gv * 100).toFixed(1) : 0, mkt: gm ? +((rm - gm) / gm * 100).toFixed(1) : 0,
     norm: normAmt, normN: nf.n, tier: nf.label, giveAvoid, key, curOP, adjGive: adjOf("give"), adjGet: adjOf("get"),
     fillers: X.fillers};
+}
+
+// WOULD／WOULDN'T：和 trade_advisor.would_check() 同一套規則，改這裡時也要一起改。
+// give / get：[{n, c, m（這一列的市場價值合計）, av, o, t}]（已拿掉填充物）
+// 逐一列出拿到的道具裡不好換出去的（avoid 原因；總價 10M 以上時再加上單件不到 1M 的小道具）。和 trade_advisor.item_notes() 相同。
+function evItemNotes(give, get) {
+  const S = D.settings, smallMax = S.small_item_max ?? 1000000, bigMin = S.small_trade_min ?? 10000000;
+  const sum = items => items.reduce((s, i) => s + i.m, 0);
+  const big = Math.max(sum(give), sum(get)) >= bigMin;
+  const notes = new Map(), small = [];
+  for (const i of get) {
+    const why = [];
+    if (big && i.m / (i.q || 1) < smallMax) { why.push("單件不到 1M，大交易裡很難單獨換出去"); small.push(i.n); }
+    why.push(...(i.av || []));
+    if (why.length) { const w = notes.get(i.n) || []; for (const x of why) if (!w.includes(x)) w.push(x); notes.set(i.n, w); }
+  }
+  return {notes: [...notes].map(([n, w]) => `${n}（${w.join("、")}）`), small: uniq(small)};
+}
+// 小道具提醒只改文字，不改 WOULD／WOULDN'T（回測 12/5～12/18：總價 10M 以上、CAL 判 W 時，拿到單件不到 1M 道具的 96 筆有 43% 被玩家判 L，沒有的 26%）
+function evWould(give, get, verdict, diff) {
+  const res = evWouldCore(give, get, verdict, diff), {notes, small} = evItemNotes(give, get);
+  res.notes = notes;
+  if (verdict === "W") {
+    if (notes.length && res.why === "價值有賺，拿到的東西也不難換") res.why = "價值有賺，大部分價值在好換的道具上，但有些加價的道具不好換";
+    if (small.length) {
+      const names = small.join("、");
+      res.why += res.warn ? `；而且單件不到 1M 的 ${names} 很難單獨換出去`
+        : `；這筆總價超過 10M，單件不到 1M 的 ${names} 很難單獨換出去，這種交易 CAL 判 W 時過去約 4 成被玩家判 L`;
+      res.warn = true;
+    }
+  }
+  return res;
+}
+function evWouldCore(give, get, verdict, diff) {
+  const S = D.settings, share = S.would_hard_share ?? 0.5, maxLoss = S.would_max_loss ?? 1000000;
+  const hard = items => { const tot = items.reduce((s, i) => s + i.m, 0) || 1; return items.filter(i => i.av.length).reduce((s, i) => s + i.m, 0) / tot; };
+  const names = items => uniq(items.map(i => i.n)).join("、");
+  const hg = hard(give), hr = hard(get), hardGet = get.filter(i => i.av.length), hardGive = give.filter(i => i.av.length);
+  if (verdict === "W") {
+    if (hr >= share && hr > hg) {
+      const why = `價值有賺，但拿到的 ${names(hardGet)} 不好脫手（${hardGet[0].av[0]}）`;
+      // 12/5～12/18 回測：差很少的 W・WOULDN'T 有 43%（48／111）被玩家判 L，一般 W 只有 25%
+      if (diff < (S.close_band ?? 500000))
+        return {would: false, warn: true, why: `${why}；而且${diff > 0 ? "只多 " + money(diff) : "價值剛好打平"}，這種交易過去約 4 成被玩家判 L`, unless: `除非你很確定能把 ${names(hardGet)} flip 掉`};
+      return {would: false, why, unless: `除非你能把 ${names(hardGet)} flip 掉`};
+    }
+    return {would: true, why: "價值有賺，拿到的東西也不難換", unless: ""};
+  }
+  if (-diff <= maxLoss) {
+    if (hg >= share && hr < hg)
+      return {would: true, why: `小虧 ${money(-diff)}，但能把不好脫手的 ${names(hardGive)} 換掉（${hardGive[0].av[0]}）`, unless: `如果你想把 ${names(hardGive)} 脫手`};
+    const hyper = get.filter(i => i.c === "Color" && /^Hyper\w+ Lvl[1-4]$/.test(i.n));
+    if (hyper.length)
+      return {would: true, why: `小虧 ${money(-diff)}，但 ${names(hyper)} 可以自己練等級增值`, unless: `如果你打算把 ${names(hyper)} 練到 Lvl5`};
+    const rising = get.filter(i => i.o >= 5 || i.t.includes("Hyped") || i.t.includes("Rising"));
+    if (rising.length && !give.some(i => i.o >= 5))
+      return {would: true, why: `小虧 ${money(-diff)}，但 ${names(rising)} 後勢看漲`, unless: `如果你看好 ${names(rising)} 會漲`};
+  }
+  return {would: false, why: "價值虧了" + (diff < 0 ? " " + money(-diff) : ""), unless: ""};
 }
 
 // 依據 1：每個道具在 Discord 評價交易中的表現
@@ -794,15 +859,17 @@ function evRender() {
   const J = evJudge(), sim = similarTrades();
   const fillerNote = J.fillers.length ? `<p class="meta" style="margin-top:8px">填充物（不計價、不算件數）：${esc(J.fillers.join("、"))}。這類道具只是為了通過遊戲的 UNBALANCED 檢查。</p>` : "";
   const simW = sim.filter(t => t.v === "W").length;
-  const vName = {W: "W（對你有利）", F: "F（大約公平）", L: "L（對你不利）"};
+  const vName = {W: "對你有利", L: "對你不利"};
   let h = `<div class="evgrid">
-    <div class="verdict v${J.verdict}"><small>程式依行情判斷</small><b class="num">${J.verdict}</b><span>${vName[J.verdict]}</span></div>
+    <div class="verdict v${J.verdict}"><small>程式依行情判斷</small><b class="num">${J.verdict}</b><span>${vName[J.verdict]}${J.close ? "（差很少）" : ""}</span>
+      <span><b style="font-size:20px">${J.would.would ? "WOULD" : "WOULDN'T"}</b></span></div>
     <div class="stats evstats"><span>官方<b class="num ${cls(J.off)}">${sgn(J.off)}</b></span><span>市場<b class="num ${cls(J.mkt)}">${sgn(J.mkt)}</b></span>
       <span>比行情<b class="num ${cls(J.diff)}">${J.diff >= 0 ? "+" : "−"}${money(Math.abs(J.diff))}</b></span></div></div>
     <div class="evcalc">
-      <p class="evbottom">${J.verdict === "F" ? "✅ 差不多合理，雙方都不需要再加。"
-        : J.verdict === "L" ? `⚠️ 要合理的話，<b>對方還要再加約 ${money(-J.diff)}</b>（或你少給 ${money(-J.diff)}）。`
-        : `👍 對你有利：比合理多拿約 <b>${money(J.diff)}</b>。對方可能會要求你補一點才肯換。`}</p>
+      <p class="evbottom">${J.verdict === "L" ? `⚠️ 要合理的話，<b>對方還要再加約 ${money(-J.diff)}</b>（或你少給 ${money(-J.diff)}）。`
+        : `👍 對你有利：比合理多拿約 <b>${money(J.diff)}</b>。對方可能會要求你補一點才肯換。`}${J.close ? `差距在 ${money(D.settings.close_band ?? J.band)} 以內，算「差很少」，多談一點就可能反過來。` : ""}</p>
+      <p class="evbottom">${J.would.warn ? "⚠️ " : ""}<b>${J.verdict}・${J.would.would ? "WOULD" : "WOULDN'T"}</b>：${esc(J.would.why)}${J.would.unless ? `。<b>${esc(J.would.unless)}</b>${J.would.would ? "，可以考慮換" : "，否則不建議換"}` : ""}。</p>
+      ${J.would.notes.length ? `<p class="evbottom">🔻 <b>不好換出去</b>：${J.would.notes.map(esc).join("；")}</p>` : ""}
       <ol class="meta">
         <li><b>雙方價值（官方 ± 各道具加減項）</b>：你給出 ${money(J.gv)} → <b>${money(J.gm)}</b>；你拿到 ${money(J.rv)} → <b>${money(J.rm)}</b>。
           ${[...J.adjGive.map(a => `給出的 ${esc(a.n)}${a.qty > 1 ? " ×" + a.qty : ""} ${signedMoney(a.amt)}（${esc(a.why)}）`),
@@ -812,7 +879,8 @@ function evRender() {
           : J.key === "down" ? (J.giveAvoid ? "你給出的道具被 avoid，降級時通常拿不到加價，等值就算合理。" : `降級的一方一般能<b>多拿約 ${money(J.norm)}</b>；你這筆${J.curOP <= 0 ? `目前多拿了 ${money(-J.curOP)}` : `反而多給了 ${money(J.curOP)}`}。`)
           : `件數相同時一般${sameText(J.norm)}。`}
           （依據：${J.normN} 筆 Discord W／L 交易的分界點）</li>
-        <li><b>合理的拿到價值</b>約 <b>${money(J.fair)}</b>，你拿到 <b>${money(J.rm)}</b>，${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}；差距在 ${money(J.band)}（一個加價單位）以內算 F。拿到的道具好換程度：${appealText(J.recvAppeal)}。</li>
+        <li><b>合理的拿到價值</b>約 <b>${money(J.fair)}</b>，你拿到 <b>${money(J.rm)}</b>，${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}：多拿算 W、少拿算 L，差距在 ${money(D.settings.close_band ?? J.band)}（一個加價單位）以內標「差很少」。拿到的道具好換程度：${appealText(J.recvAppeal)}。</li>
+        <li><b>WOULD／WOULDN'T</b>：W 但拿到的市場價值有一半以上是 avoid 道具 → WOULDN'T（如果又只多賺「差很少」的價值，會加上 ⚠️：這種交易過去約 4 成被玩家判 L）。總價 10M 以上的交易拿到單件不到 1M 的小道具也會加 ⚠️（過去約 4 成被玩家判 L），但只是提醒，不改 W／L 和 WOULD；L 但只虧 ${money(D.settings.would_max_loss ?? 1000000)} 以內，而且能換掉不好脫手的道具、拿到能自己練等級的 Hyper，或拿到看漲的道具 → WOULD。這是提醒，最後要不要換由你決定。</li>
       </ol>
       ${fillerNote}
       <p class="meta">玩家加價（OP）是用金額算的（遊戲裡以 500K～1M 為單位），所以這裡用金額比較、不用 %。行情 = 玩家說 W 和說 L 的分界點，也就是雙方都覺得合理的位置。</p>
@@ -839,47 +907,50 @@ function evFacts(J, sim) {
   };
   return `【資料時間】${D.generated}；玩家交易 ${D.trade_period[0]} ~ ${D.trade_period[1]} UTC（${D.rated} 筆有 W／L）
 【行情】玩家加價用金額算（玩家說 W 的交易中位數，依給出的價值分級）：${normsText()}
-【這筆的行情】${J.shape}，給出 ${J.tier} 級距，行情${J.key === "up" ? `要 OP ${money(-J.norm)}` : J.key === "down" ? `多拿 ${money(J.norm)}` : sameText(J.norm)}；合理的拿到市場價值 ${money(J.fair)}，實際拿到 ${money(J.rm)}（${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}）；${J.verdict === "F" ? "雙方都不需要再加" : J.verdict === "L" ? `對方還要再加約 ${money(-J.diff)}` : `對你有利，多拿約 ${money(J.diff)}`}
+【這筆的行情】${J.shape}，給出 ${J.tier} 級距，行情${J.key === "up" ? `要 OP ${money(-J.norm)}` : J.key === "down" ? `多拿 ${money(J.norm)}` : sameText(J.norm)}；合理的拿到市場價值 ${money(J.fair)}，實際拿到 ${money(J.rm)}（${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}）；${J.verdict === "L" ? `對方還要再加約 ${money(-J.diff)}` : `對你有利，多拿約 ${money(J.diff)}`}${J.close ? "（差很少）" : ""}
 【各道具加減項】${[...J.adjGive.map(a => `給出 ${a.n} ${signedMoney(a.amt)}`), ...J.adjGet.map(a => `拿到 ${a.n} ${signedMoney(a.amt)}`)].join("；") || "無"}
 【我給出】官方 ${money(J.gv)}、市場 ${money(J.gm)}，${J.gn} 件
 ${EV.give.map(line).join("\n")}
 【我拿到】官方 ${money(J.rv)}、市場 ${money(J.rm)}，${J.rn} 件
 ${EV.get.map(line).join("\n")}
-【程式判斷】${J.shape}交易；合理拿到市場價值 ${money(J.fair)}，實際 ${money(J.rm)}（比行情${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}，差距 ${money(J.band)} 以內算 F）→ ${J.verdict}；官方 ${sgn(J.off)}、市場 ${sgn(J.mkt)}；拿到的道具好換程度 ${appealText(J.recvAppeal)}
+【程式判斷】${J.shape}交易；合理拿到市場價值 ${money(J.fair)}，實際 ${money(J.rm)}（比行情${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}，只判 W／L，差距 ${money(D.settings.close_band ?? J.band)} 以內算差很少）→ ${J.verdict}${J.close ? "（差很少）" : ""}・${J.would.would ? "WOULD" : "WOULDN'T"}（${J.would.why}${J.would.unless ? "；" + J.would.unless : ""}）；官方 ${sgn(J.off)}、市場 ${sgn(J.mkt)}；拿到的道具好換程度 ${appealText(J.recvAppeal)}
 ${J.flags.length ? "【注意事項】" + J.flags.join("；") : ""}
+${J.would.notes.length ? "【不好換出去的道具】" + J.would.notes.join("；") : ""}
 【類似的 Discord 交易】（發文者給出 → 拿到｜官方算賺賠｜玩家評價）
 ${sim.map(t => `${t.id}（${t.date}）${sideText(t.top)} → ${sideText(t.bot)}｜${sgn(t.g)}｜${t.v}`).join("\n") || "（沒有）"}`;
 }
 
 async function evAsk(J, sim) {
   const btn = $("#evAsk"), box = $("#evAI");
-  const prompt = `你是 Roblox Jailbreak 交易社群裡很有經驗的玩家，要替「我」判斷下面這筆交易是 W、F 還是 L。
+  const prompt = `你是 Roblox Jailbreak 交易社群裡很有經驗的玩家，要替「我」判斷下面這筆交易是 W 還是 L（玩家幾乎不會說 F，所以只選 W 或 L），以及換不換（WOULD／WOULDN'T：拿到的東西好不好脫手、能不能 flip、要不要練 Hyper）。
 規則：
 - 只能根據下面的資料判斷；數字都由程式算好，不要自己重新估價或編造數字、道具、交易。
 - 每個理由都要寫出依據：引用類似交易的編號（例如 E3）或上面列出的具體數字（市場價值、玩家報價、W 比例、行情…）。
 - 程式判斷是依 Discord 行情算的基準；你可以不同意，但要說明哪些依據讓你改變判斷。
 - 依據太少（類似交易很少、玩家報價資料不足）時，信心要寫「低」，不要硬下結論。
 - 寫「資料不足」的數字不要引用。
+- 總價 10M 以上的交易，玩家常常不把單件不到 1M 的小道具當成有用的加價（回測：這種交易程式判 W 時，約 43% 被玩家判 L；沒有小道具的只有 26%）。判斷 W／L 時可以參考，但 10M 以下的交易小道具補差價很正常，不要套用。
 ${evFacts(J, sim)}
 
 只輸出 JSON：
-{"verdict":"W 或 F 或 L","confidence":"高 或 中 或 低","summary":"一兩句結論",
+{"verdict":"W 或 L","would":"WOULD 或 WOULDN'T","confidence":"高 或 中 或 低","summary":"一兩句結論（W 但 WOULDN'T、L 但 WOULD 時要寫出條件，例如除非能 flip 掉哪個道具）",
  "reasons":[{"text":"理由（繁體中文，40 字以內）","evidence":["E3","市場價值"]}],
- "counter":"如果是 L 或 F，怎麼調整比較合理（只用上面的道具與數字；W 就寫空字串）",
+ "counter":"如果是 L，怎麼調整比較合理（只用上面的道具與數字；W 就寫空字串）",
  "risks":["風險或資料限制"]}`;
   btn.disabled = true; btn.textContent = "Claude 分析中…"; box.innerHTML = "";
   try {
     const r = await sampleFn.json(prompt);
     const ids = new Set(sim.map(t => t.id));
-    if (!r || !["W", "F", "L"].includes(String(r.verdict).trim().toUpperCase()) || !Array.isArray(r.reasons) || !r.reasons.length)
+    if (!r || !["W", "L"].includes(String(r.verdict).trim().toUpperCase()) || !Array.isArray(r.reasons) || !r.reasons.length)
       throw {message: "AI 回傳的格式不完整，已忽略這次結果"};
     const v = String(r.verdict).trim().toUpperCase();
+    const wd = /N'?T|NOT/i.test(String(r.would || "")) ? "WOULDN'T" : r.would ? "WOULD" : "";
     const reasons = r.reasons.filter(x => x && x.text).map(x => {
       const ev = (Array.isArray(x.evidence) ? x.evidence : []).map(String);
       const bad = ev.filter(e => /^E\d+$/.test(e) && !ids.has(e));   // 編造的交易編號
       return `<li>${esc(x.text)} ${ev.filter(e => !bad.includes(e)).map(e => `<span class="chip">${esc(e)}</span>`).join(" ")}${bad.length ? ` <span class="chip avoid">不存在的依據 ${esc(bad.join("、"))}</span>` : ""}${ev.length ? "" : ` <span class="chip avoid">沒有附依據</span>`}</li>`;
     });
-    evAI = `<div class="verdict v${v} sm"><small>Claude 評斷</small><b class="num">${v}</b><span>信心 ${esc(r.confidence || "?")}${v !== J.verdict ? `｜和程式判斷（${J.verdict}）不同` : ""}</span></div>
+    evAI = `<div class="verdict v${v} sm"><small>Claude 評斷</small><b class="num">${v}</b><span>${wd ? wd + "｜" : ""}信心 ${esc(r.confidence || "?")}${v !== J.verdict ? `｜和程式判斷（${J.verdict}）不同` : ""}</span></div>
       <p>${esc(r.summary || "")}</p><h4>理由與依據</h4><ul>${reasons.join("")}</ul>
       ${r.counter ? `<h4>建議調整</h4><p>${esc(r.counter)}</p>` : ""}
       ${Array.isArray(r.risks) && r.risks.length ? `<h4>風險與限制</h4><ul>${r.risks.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
