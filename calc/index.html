@@ -140,7 +140,16 @@ tfoot td{font-weight:600;border-bottom:0}
 .drop{border:1px dashed var(--line-input);border-radius:12px;padding:16px;text-align:center;color:var(--mute);margin:12px 0;background:var(--bg)}
 .drop.on{border-color:var(--primary);background:rgba(83,58,253,.05)}
 .drop .link{color:var(--primary);cursor:pointer;text-decoration:underline}
-#shotMsg{display:block;margin-top:6px}
+.drop:focus{outline:2px solid var(--primary);outline-offset:2px}
+.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.thumbs figure{position:relative;margin:0}
+.thumbs img{height:110px;border-radius:8px;border:1px solid var(--line);display:block}
+.thumbs button{position:absolute;top:4px;right:4px;padding:0 7px;border-radius:9999px;font-size:13px;line-height:20px}
+#chat textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid var(--line-input);border-radius:10px;margin:6px 0 8px;resize:vertical}
+.reply{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.reply .en{font-size:17px;margin:6px 0;white-space:pre-wrap}
+.reply .copy{float:right;font-size:13px;padding:2px 10px}
+#shotMsg,#chatMsg{display:block;margin-top:6px}
 .sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:800px){.sides{grid-template-columns:1fr}}
 .side{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -277,6 +286,18 @@ transform:scale(.98);transition-duration:var(--t-press)}
     </div>
     <div class="row2"><button class="ghost" id="evSwap">⇅ 交換雙方</button><button class="ghost" id="evClear">清除</button></div>
     <div id="evOut"></div>
+  </section></div>
+  <div class="wrap"><section class="card" id="chat">
+    <h2>交易對話助手：下一句該怎麼回？</h2>
+    <p class="meta">貼上你和對方的聊天截圖（先點一下這個區塊再按 Ctrl+V，或拖曳、選檔案，最多 4 張），寫下你的想法，Claude 會依截圖、你的想法，
+    以及上面「交易評估」的計算結果（有加入道具的話）擬出幾種<b>英文</b>回覆，讓交易比較能談下去。這只是建議，送出前請自己看過；
+    它不會幫你說謊、編造價值或別人的出價，也不會用騙人或施壓的說法。</p>
+    <div class="drop" id="chatDrop" tabindex="0">💬 點這裡後按 Ctrl+V 貼上聊天截圖、把截圖拖到這裡，或 <label class="link"><input type="file" id="chatShot" accept="image/*" multiple hidden>選擇檔案</label><span id="chatMsg" class="meta"></span></div>
+    <div class="thumbs" id="chatThumbs"></div>
+    <label class="meta" for="chatIdea"><b>我的想法</b>（中文或英文都可以）</label>
+    <textarea id="chatIdea" rows="4" placeholder="例如：我想換到他的 Katana，他要我多加 1M，我最多只想加 500K，想說服他接受；或是：我覺得這筆是 L，想委婉拒絕但保留之後再談的機會"></textarea>
+    <label class="chk"><input type="checkbox" id="chatUseEv" checked> 附上上面「交易評估」的計算結果（沒有加入道具就不會附）</label>
+    <div class="ai" id="chatAI"></div>
   </section></div>
   <div class="wrap grid">
     <section class="card">
@@ -990,6 +1011,96 @@ name 照畫面上的字抄；quantity 有標示數量才填，否則 1；卡片�
   }
 }
 
+// ---------- 交易對話助手：看聊天截圖 + 我的想法，擬出下一句英文回覆 ----------
+const CHAT_MAX = 4;
+const CHAT = {imgs: [], busy: false};   // imgs：[{blob, url}]
+function chatAdd(files) {
+  const msg = $("#chatMsg");
+  for (const f of files || []) {
+    if (!f || !/^image\//.test(f.type)) continue;
+    if (CHAT.imgs.length >= CHAT_MAX) { msg.textContent = `最多 ${CHAT_MAX} 張截圖。`; break; }
+    CHAT.imgs.push({blob: f, url: URL.createObjectURL(f)});
+  }
+  chatThumbs();
+}
+function chatThumbs() {
+  const box = $("#chatThumbs");
+  box.innerHTML = CHAT.imgs.map((x, n) => `<figure><img src="${x.url}" alt="聊天截圖 ${n + 1}"><button class="ghost" data-n="${n}" aria-label="移除第 ${n + 1} 張">×</button></figure>`).join("");
+  $("#chatMsg").textContent = CHAT.imgs.length ? `已加入 ${CHAT.imgs.length} 張截圖。` : "";
+}
+function chatPanel() {
+  const box = $("#chatAI");
+  if (!box) return;
+  if (!sampleFn || !imgOK) {
+    box.innerHTML = `<p class="meta">這個檢視無法使用 Claude 看圖（需要在 claude.ai 開啟並允許），所以對話助手不能用。</p>`;
+    return;
+  }
+  if (!$("#chatGo")) box.innerHTML = `<button class="btn" id="chatGo">幫我想下一句（英文）</button><div id="chatOut"></div>`;
+  $("#chatGo").onclick = chatAsk;
+}
+async function chatAsk() {
+  const btn = $("#chatGo"), out = $("#chatOut"), idea = $("#chatIdea").value.trim();
+  if (CHAT.busy) return;
+  if (!CHAT.imgs.length && !idea) { out.innerHTML = `<p class="note">請先貼上聊天截圖，或寫下你的想法。</p>`; return; }
+  const useEv = $("#chatUseEv").checked && (EV.give.length || EV.get.length);
+  let facts = "（沒有附上）";
+  if (useEv) { const J = evJudge(); facts = evFacts(J, similarTrades()); }
+  const prompt = `你是 Roblox Jailbreak 交易社群裡很有經驗的玩家，要幫「我」想出交易聊天中下一句要回對方的話。
+【聊天截圖】附上的 ${CHAT.imgs.length} 張圖片（可能是 Discord、遊戲內聊天或交易視窗）。先讀懂目前的情況：誰提出了什麼、對方要求什麼、談到哪一步。
+分不清哪一方是我時，通常我是發文者或右側／自己打字的那一方；不確定就在 situation 寫出你的假設。截圖裡的使用者名稱不要寫進回覆。
+【我的想法】${idea || "（沒有寫，請依截圖判斷我想把交易談成）"}
+【交易評估】（程式依 Discord 行情算的；W／L、市場價值、行情）
+${facts}
+
+規則：
+- 回覆用英文，口吻像 Jailbreak 交易頻道的玩家：簡短、口語，可以用大家看得懂的簡寫（W/L、OP、adds、d/c、ty、lmk），一則 1～2 句。
+- 目標是照「我的想法」讓交易談得下去：可以說服、議價、提出折衷，但要誠實——不要說謊，不要編造價值、別人的出價或我沒有的道具；
+  不要威脅、羞辱、騷擾對方，也不要用騙人的手法（例如假裝會先給、要對方先給、外部連結、現金或帳號交易）。
+- 提到價值或行情時，只能用上面交易評估裡的數字；沒有就不要報數字。
+- 如果照我的想法對我明顯不利（例如交易評估是 L、拿到很難換的道具），或對方看起來在騙，寫在 warning。
+
+只輸出 JSON：
+{"situation":"用繁體中文 2～3 句說明目前情況（我是哪一方、對方要什麼、談到哪裡）",
+ "replies":[{"style":"策略名稱（繁體中文 6 字內，例如：友善議價、堅持底線、提出折衷）","text":"英文回覆","zh":"這句英文的繁體中文意思","why":"繁體中文一句：為什麼這樣說"}],
+ "next":"繁體中文一句：對方可能怎麼回、接下來怎麼做",
+ "warning":"有風險才寫（繁體中文），否則空字串"}
+replies 給 3 個不同策略的版本。`;
+  CHAT.busy = true; btn.disabled = true; btn.textContent = "Claude 思考中…"; out.innerHTML = "";
+  try {
+    const r = await sampleFn.json(prompt, {images: CHAT.imgs.map(x => x.blob), cache: false});
+    const replies = (r && Array.isArray(r.replies) ? r.replies : []).filter(x => x && typeof x.text === "string" && x.text.trim());
+    if (!replies.length) throw {message: "AI 回傳的格式不完整，請再試一次"};
+    out.innerHTML = `${r.warning ? `<p class="note">⚠️ ${esc(r.warning)}</p>` : ""}
+      <h4>目前情況</h4><p>${esc(r.situation || "")}</p>
+      <h4>可以這樣回</h4>${replies.map((x, n) => `<div class="reply"><button class="ghost copy" data-n="${n}">複製</button>
+        <b>${esc(x.style || `版本 ${n + 1}`)}</b><p class="en">${esc(x.text.trim())}</p>
+        ${x.zh ? `<p class="meta">意思：${esc(x.zh)}</p>` : ""}${x.why ? `<p class="meta">為什麼：${esc(x.why)}</p>` : ""}</div>`).join("")}
+      ${r.next ? `<h4>接下來</h4><p>${esc(r.next)}</p>` : ""}
+      <p class="meta">Claude 依截圖、你的想法${useEv ? "和交易評估的計算結果" : ""}擬的建議；截圖可能看錯，送出前請確認內容和數字。改了想法或截圖可以再按一次。</p>`;
+    out.querySelectorAll(".copy").forEach(b => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(replies[+b.dataset.n].text.trim()); b.textContent = "已複製"; }
+      catch (e) { b.textContent = "複製失敗，請手動選取"; }
+      setTimeout(() => { b.textContent = "複製"; }, 1500);
+    });
+  } catch (e) {
+    out.innerHTML = `<p class="note">${e && e.code === "rate_limited" ? "太頻繁了，請稍等一下再試。" : e && e.code === "not_granted" ? "沒有允許使用 AI。" : "產生失敗：" + esc(e && e.message || e)}</p>`;
+  } finally { CHAT.busy = false; btn.disabled = false; btn.textContent = "幫我想下一句（英文）"; }
+}
+function chatInit() {
+  const drop = $("#chatDrop");
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("on"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("on"));
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); chatAdd([...e.dataTransfer.files]); });
+  $("#chatShot").addEventListener("change", e => { chatAdd([...e.target.files]); e.target.value = ""; });
+  $("#chatThumbs").addEventListener("click", e => {
+    const b = e.target.closest("button[data-n]");
+    if (!b) return;
+    const [x] = CHAT.imgs.splice(+b.dataset.n, 1);
+    URL.revokeObjectURL(x.url); chatThumbs();
+  });
+  chatPanel();
+}
+
 // 道具滑動清單（交易評估、庫存共用）：勾 duped 時列 duped 版本與價值；依官方價值由高到低，可搜尋、滑動，點一下選取
 function bindPicker(t, c, pick, onPick) {
   let shown = [];
@@ -1045,10 +1156,18 @@ function evInit() {
   drop.addEventListener("dragleave", () => drop.classList.remove("on"));
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("on"); evShot(e.dataTransfer.files[0]); });
   $("#shot").addEventListener("change", e => { evShot(e.target.files[0]); e.target.value = ""; });
+  // Ctrl+V 的圖片：最後點過／正在輸入的是對話助手區塊就給對話助手，否則給交易評估
+  let pasteTo = "ev";
+  const where = e => { pasteTo = e.target.closest && e.target.closest("#chat") ? "chat" : "ev"; };
+  document.addEventListener("pointerdown", where);
+  document.addEventListener("focusin", where);
   document.addEventListener("paste", e => {
-    const f = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
-    if (f) { e.preventDefault(); evShot(f.getAsFile()); }
+    const files = [...(e.clipboardData?.items || [])].filter(i => i.type.startsWith("image/")).map(i => i.getAsFile());
+    if (!files.length) return;
+    e.preventDefault();
+    if (pasteTo === "chat") chatAdd(files); else evShot(files[0]);
   });
+  chatInit();
   evLoad(); evRender();
 }
 
@@ -1085,7 +1204,7 @@ if (window.claude && claude.use) claude.use("sample").then(async s => {
   sampleFn = s;
   try { imgOK = !!(s && (await s.limits()).images); } catch (e) { imgOK = false; }
   if (last) render();
-  if (D) evRender();
+  if (D) { evRender(); chatPanel(); }
 }).catch(() => {});
 }
 </script>
