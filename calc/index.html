@@ -101,7 +101,8 @@ transition:transform .45s cubic-bezier(.28,.11,.32,1)}
 .tag.dg{background:#ffd9e6;color:#b3164a}
 .tag.tg{background:var(--primary);color:#fff}
 .tside{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
-.tside small{color:var(--mute);font-size:12px}
+.tside small{color:var(--mute);font-size:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tside small .tsum{color:var(--ink,inherit);font-weight:600;font-variant-numeric:tabular-nums}
 .cards{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .c{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px;line-height:1.3}
 .c em{display:block;font-style:normal;font-size:11px;color:var(--mute)}
@@ -110,6 +111,11 @@ transition:transform .45s cubic-bezier(.28,.11,.32,1)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;color:var(--mute)}
 .stats b{display:block;font-size:28px;line-height:1.05;font-weight:300;color:var(--ink)}
 .stats small{display:block;margin-top:4px;font-size:11px}
+.trade .stats{grid-template-columns:1fr 1fr auto;gap:10px}
+.trade .stats b{font-size:22px;white-space:nowrap}
+.cjudge{font-size:13px;border-radius:8px;padding:6px 10px;background:var(--bg);color:var(--ink2)}
+.cjudge.ok b{color:var(--primary)}.cjudge.bad b{color:var(--ruby)}
+.cjudge small{display:block;font-size:11px;color:var(--mute)}
 .up{color:var(--primary)!important}.down{color:var(--ruby)!important}
 .trade ul{margin:0;padding-left:1.1em;font-size:14px;color:var(--ink2)}
 .trade.best{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary),var(--sh2)}
@@ -343,6 +349,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const money = v => v == null ? "?" : v >= 1e6 ? +(v / 1e6).toFixed(2) + "M" : v >= 1e3 ? Math.round(v / 1e3) + "K" : String(v);
 const sgn = p => `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%`;
 const cls = p => p > 0 ? "up" : p < 0 ? "down" : "";
+// 帶正負號的金額：+1.5M／−750K／0
+const smoney = d => `${d > 0 ? "+" : d < 0 ? "−" : ""}${money(Math.abs(Math.round(d)))}`;
 let D = null, byKey = new Map(), sampleFn = null, timer = null, last = null;
 const SAMPLE = [{item:"MoltenM12 | Vehicle",qty:1},{item:"Carbonara | Vehicle",qty:1},{item:"Iceborn | Vehicle",qty:2},{item:"Orion M42 | Vehicle",qty:1}];
 
@@ -392,9 +400,23 @@ function* combosRep(n, k, start = 0, acc = []) {
   for (let i = start; i < n; i++) { acc.push(i); yield* combosRep(n, k, i, acc); acc.pop(); }
 }
 
+// 用和「交易判斷」（evJudge）同一套規則判斷一筆候選交易：W／L、差多少、WOULD／WOULDN'T
+function candJudge(give, get) {
+  const S = D.settings, gm = sum(give, "m"), rm = sum(get, "m"), gv = sum(give, "v");
+  const giveAvoid = give.length && give.every(i => i.av.length) && gv >= (S.avoid_down_min ?? 0);
+  const key = give.length > get.length ? "up" : get.length > give.length ? "down" : "same";
+  const nf = normFor(key, gv, Math.abs(give.length - get.length));
+  const normAmt = key === "up" ? -nf.amt : key === "down" ? (giveAvoid ? 0 : nf.amt) : nf.amt;
+  const diff = rm - (gm + normAmt), verdict = diff >= 0 ? "W" : "L";
+  const rows = items => items.map(i => ({n: i.n, c: i.c, m: i.m, q: 1, av: i.av, o: i.o, t: i.t || []}));
+  const would = evWould(rows(give), rows(get), verdict, diff);
+  return {diff, verdict, would, close: Math.abs(diff) < (S.close_band ?? D.norms.band), normAmt, key, tier: nf.label};
+}
+const candOK = j => j.verdict === "W" && j.would.would;
+
 function cand(mode, give, get, norm, notes) {
   const go = sum(give, "v"), gm = sum(give, "m"), ro = sum(get, "v"), rm = sum(get, "m");
-  return {mode, give, get, norm, notes, appeal: appealText(appeal(give)),
+  return {mode, give, get, norm, notes, appeal: appealText(appeal(give)), go, gm, ro, rm, offD: ro - go, mktD: rm - gm, j: candJudge(give, get),
     off: go ? +((ro - go) / go * 100).toFixed(1) : 0, mkt: gm ? +((rm - gm) / gm * 100).toFixed(1) : 0};
 }
 const receivable = () => D.items.filter(i => !i.d && !i.av.length && !i.ob && i.v >= (D.settings.min_receive_value || 1));
@@ -414,13 +436,16 @@ function giveCombos(units, maxK) {
 }
 
 // 行情（金額，依給出的價值分級）：玩家加價是用金額算的（500K～1M 為單位），不是 %
-function normFor(shape, giveValue) {
+// 行情倍數依「兩邊差幾件」：件數相同不加、差 1 件 ×0.6、差 2 件以上照原本的行情（和 trade_advisor.NORM_GAP_SCALE 相同）
+const gapScale = gap => { const s = (D.settings.norm_gap_scale || {})[String(gap)]; return s == null ? 1 : s; };
+function normFor(shape, giveValue, gap) {
   // 上限含、下限不含：剛好 5M 算「5M 以下」（和 trade_advisor.NORM_TIER_UPPER 相同）
   const t = D.norms.tiers.find(x => giveValue > x.lo && (x.hi == null || giveValue <= x.hi)) || D.norms.tiers[0];
-  return {amt: t[shape], n: t[shape + "_n"], label: t.label};
+  return {amt: gap == null ? t[shape] : Math.round(t[shape] * gapScale(gap)), raw: t[shape], n: t[shape + "_n"], label: t.label};
 }
 const sameText = x => x > 0 ? `拿到要多 ${money(x)}` : x < 0 ? `可以少拿 ${money(-x)}` : "等值";
 const normsText = () => D.norms.tiers.map(t => `給出 ${t.label}：升級一般要 OP ${money(t.up)}（${t.up_n} 筆）、降級一般多拿 ${money(t.down)}（${t.down_n} 筆）、件數相同${sameText(t.same)}（${t.same_n} 筆）`).join("；")
+  + `；以上是兩邊差 2 件以上（例如 3 換 1、1 換 3）的行情，差 1 件（2 換 1、1 換 2）乘 ${gapScale(1)}，件數相同乘 ${gapScale(0)}`
   + `；只判 W／L，和合理價值差在 ${money(D.settings.close_band ?? D.norms.band)} 以內算「差很少」`;
 const signedMoney = x => (x > 0 ? "+" : x < 0 ? "−" : "") + money(Math.abs(x));
 
@@ -429,18 +454,22 @@ function upgrades(units) {
   const list = giveCombos(units, S.max_give);
   const lower = x => { let lo = 0, hi = list.length; while (lo < hi) { const md = (lo + hi) >> 1; list[md].m < x ? lo = md + 1 : hi = md; } return lo; };
   const best = [];
+  // 只留對我是 W・WOULD 的組合：給出的市場價值不超過「拿到 + 升級行情」（行情依給出的官方價值分級），
+  // 而且最多只比合理多拿 close_band（500K），太占便宜的對方不會接受
+  const ups = D.norms.tiers.map(x => x.up), minUp = Math.min(...ups), maxUp = Math.max(...ups), band = S.close_band ?? D.norms.band;
   for (const t of receivable()) {
-    const amt = normFor("up", t.v).amt, over = amt / t.m * 100;
-    const need = t.m + amt, cap = need * (1 + S.overpay_span / 100);
     let top = null;
-    for (let i = lower(need), n = 0; i < list.length && list[i].m <= cap && n < 300; i++, n++) {
+    for (let i = lower(t.m + minUp * Math.min(gapScale(1), 1) - band), n = 0; i < list.length && list[i].m <= t.m + maxUp && n < 300; i++, n++) {
       const items = list[i].items;
       if (t.v <= Math.max(...items.map(x => x.v)) || items.some(x => x.k === t.k)) continue;
+      const j = candJudge(items, [t]);
+      if (!candOK(j) || j.diff > band) continue;
+      const over = normFor("up", t.v, items.length - 1).amt / t.m * 100;   // 行情依件數差（給 2 件 ×0.6）
       const excess = list[i].m / t.m * 100 - 100 - over;
       const score = (t.o - wOut(items)) + 4 * t.l + 4 * appeal(items) - 0.5 * excess + 0.5 * demandIdx(t) - (S.extra_item_penalty ?? 0.3) * (items.length - 2);
-      if (!top || score > top.score) top = {score, items};
+      if (!top || score > top.score) top = {score, items, over};
     }
-    if (top) best.push({...top, t, over});
+    if (top) best.push({...top, t});
   }
   return best.sort((a, b) => b.score - a.score).slice(0, S.top_n).map(({items, t, over}) => {
     const notes = [];
@@ -463,19 +492,22 @@ function downgrades(units) {
     const pool = recv.filter(m => m.v >= 0.05 * u.v && m.v <= 0.85 * u.v && m.k !== u.k)
       .sort((a, b) => b.l - a.l || b.o - a.o || demandIdx(b) - demandIdx(a)).slice(0, S.pool);
     const eq = u.av.length && u.v >= (S.avoid_down_min ?? 0);   // 20M 以上被 avoid：只求等值換出
-    const amt = eq ? 0 : normFor("down", u.v).amt, prem = u.m ? +(amt / u.m * 100).toFixed(1) : 0;
-    const lo = eq ? u.m * 0.95 : u.m + amt;
-    const hi = eq ? u.m * 1.02 : u.m + amt + u.m * S.premium_span / 100;
     const cs = [];
-    for (let k = 2; k <= S.max_get; k++)
+    for (let k = 2; k <= S.max_get; k++) {
+      // 行情依件數差：1 換 2 ×0.6，1 換 3 以上照原本的行情
+      const amt = eq ? 0 : normFor("down", u.v, k - 1).amt, prem = u.m ? +(amt / u.m * 100).toFixed(1) : 0;
+      const lo = eq ? u.m * 0.95 : u.m + amt;
+      const hi = eq ? u.m * 1.02 : u.m + amt + u.m * S.premium_span / 100;
       for (const c of combosRep(pool.length, k)) {
         let tot = 0; for (const i of c) tot += pool[i].m;
         if (tot < lo || tot > hi) continue;
         const items = c.map(i => pool[i]);
+        if (!candOK(candJudge([u], items))) continue;   // 只留對我是 W・WOULD 的
         const liq = items.reduce((s, i) => s + i.l * i.m, 0) / tot;
-        cs.push({score: (wOut(items) - u.o) + 4 * liq + 0.3 * (tot / u.m * 100 - 100) - (k - 2), items});
+        cs.push({score: (wOut(items) - u.o) + 4 * liq + 0.3 * (tot / u.m * 100 - 100) - (k - 2), items, prem});
       }
-    cs.sort((a, b) => b.score - a.score).slice(0, 2).forEach(x => best.push({...x, u, prem}));
+    }
+    cs.sort((a, b) => b.score - a.score).slice(0, 2).forEach(x => best.push({...x, u}));
   }
   return best.sort((a, b) => b.score - a.score).slice(0, S.top_n).map(({items, u, prem}) => {
     const notes = [];
@@ -514,18 +546,25 @@ function minimalCombos(pool, need, maxK) {
 const giveCost = items => items.reduce((s, i) => s + i.m * (1 + (i.av.length ? Math.min(i.o, -5) : i.o) / 100), 0);
 
 function targetPlans(units, t) {
-  const S = D.settings, nf = normFor("up", t.v), over = t.m ? nf.amt / t.m * 100 : 0, need = t.m + nf.amt, maxK = S.target_max_give || 9;
+  const S = D.settings, maxK = S.target_max_give || 9;
+  // 行情依件數差：1 換 1 不加、給 2 件 ×0.6、給 3 件以上照原本的行情
+  const needOf = k => t.m + normFor("up", t.v, Math.min(2, k - 1)).amt;
+  const need = needOf(2), need1 = needOf(1), need3 = needOf(3);
   const pool = units.filter(u => u.k !== t.k);
-  const plans = minimalCombos(pool, need, maxK).map(p => ({...p, cost: giveCost(p.items), ap: appeal(p.items)}))
+  const found = [...minimalCombos(pool, need1, 1).filter(p => p.items.length === 1),
+    ...minimalCombos(pool, need, 2).filter(p => p.items.length === 2),
+    ...minimalCombos(pool, need3, maxK).filter(p => p.items.length >= 3)];
+  const plans = found.map(p => ({...p, cost: giveCost(p.items), ap: appeal(p.items)}))
     .sort((a, b) => a.cost - b.cost).slice(0, S.target_top || 5);
   const bestIdx = plans.findIndex(p => p.ap >= 0.75);
   const top = pool.slice().sort((a, b) => b.m - a.m).slice(0, maxK);
-  return {t, need, plans, bestIdx: bestIdx < 0 ? 0 : bestIdx, maxM: sum(top, "m"), maxK: top.length,
+  return {t, need, need1, need3, plans, bestIdx: bestIdx < 0 ? 0 : bestIdx, maxM: sum(top, "m"), maxK: top.length,
     cands: plans.map(p => {
+      const pNeed = needOf(p.items.length), over = t.m ? (pNeed - t.m) / t.m * 100 : 0;
       const c = cand("指定", p.items, [t], -+over.toFixed(1), []);
       const excess = +((p.m / t.m - 1) * 100 - over).toFixed(1);
       c.cost = p.cost;
-      if (excess > S.overpay_span) c.notes.push(`比行情多給 ${money(p.m - need)}，可以跟對方要求補一件小東西`);
+      if (excess > S.overpay_span) c.notes.push(`比行情多給 ${money(p.m - pNeed)}，可以跟對方要求補一件小東西`);
       const dump = uniq(p.items.filter(i => i.av.length || i.o < 0).map(i => i.n));
       if (dump.length) c.notes.push("順便換掉看跌或被 avoid 的：" + dump.join("、"));
       const keep = uniq(p.items.filter(i => i.o >= 5).map(i => i.n));
@@ -564,9 +603,10 @@ const cardsOf = items => items.map(i => `<div class="c ${i.av.length ? "bad" : "
 
 const tradeCard = (c, label, tagText, extra = "") => `<div class="trade ${extra}">
       <div class="top"><span>${label}</span><span class="tag ${c.mode === "降級" ? "dg" : c.mode === "指定" ? "tg" : ""}">${tagText || c.mode}</span></div>
-      <div class="tside"><small>我給出</small><div class="cards">${cardsOf(c.give)}</div></div>
-      <div class="tside"><small>我拿到</small><div class="cards">${cardsOf(c.get)}</div></div>
-      <div class="stats"><span>官方<b class="num ${cls(c.off)}">${sgn(c.off)}</b></span><span>市場<b class="num ${cls(c.mkt)}">${sgn(c.mkt)}</b></span><span>對方接受度<b>${c.appeal}</b></span></div>
+      <div class="tside"><small>我給出<span class="tsum">共 官方 ${money(c.go)} → 市場 ${money(c.gm)}</span></small><div class="cards">${cardsOf(c.give)}</div></div>
+      <div class="tside"><small>我拿到<span class="tsum">共 官方 ${money(c.ro)} → 市場 ${money(c.rm)}</span></small><div class="cards">${cardsOf(c.get)}</div></div>
+      <div class="stats"><span>官方<b class="num ${cls(c.offD)}">${smoney(c.offD)}</b></span><span>市場<b class="num ${cls(c.mktD)}">${smoney(c.mktD)}</b></span><span>對方接受度<b>${c.appeal}</b></span></div>
+      <div class="cjudge ${c.j.verdict === "W" && c.j.would.would ? "ok" : "bad"}">CAL：<b>${c.j.verdict}${c.j.close ? "（差很少）" : ""}・${c.j.would.would ? "WOULD" : "WOULDN'T"}</b>｜比合理多／少拿 ${smoney(c.j.diff)}<small>${c.j.key === "up" ? `升級一般要多給 ${money(-c.j.normAmt)}` : c.j.key === "down" ? (c.j.normAmt ? `降級一般多拿 ${money(c.j.normAmt)}` : "給 avoid 降級：等值算合理") : `件數相同：${sameText(c.j.normAmt)}`}</small></div>
       ${c.notes.length ? `<ul>${c.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
 
 const totals = rows => { const v = rows.reduce((s, r) => s + r.v * r.qty, 0), m = rows.reduce((s, r) => s + r.m * r.qty, 0);
@@ -579,13 +619,13 @@ function targetHtml() {
   if (!rows.length) return "";
   const t = T.t, nf = normFor("up", t.v);
   let h = `<div class="card"><h2>換到 ${esc(t.n)} 的最划算組合</h2>
-    <p class="meta">${esc(t.n)}（${esc(t.c)}）官方 ${money(t.v)}、市場 ${money(t.m)}（${sgn(t.a)}）。依行情（給出 ${esc(nf.label)}）升級要多付 ${money(nf.amt)}，所以至少要給出市場價值 <b>${money(T.need)}</b>。
+    <p class="meta">${esc(t.n)}（${esc(t.c)}）官方 ${money(t.v)}、市場 ${money(t.m)}（${sgn(t.a)}）。依行情（給出 ${esc(nf.label)}），給 2 件換它要多付 ${money(T.need - t.m)}、給 3 件以上要多付 ${money(T.need3 - t.m)}（1 換 1 不用多付），所以 2 件至少要給出市場價值 <b>${money(T.need)}</b>、3 件以上至少 <b>${money(T.need3)}</b>。
     依「實際成本」排序：給出看漲的道具算比較貴，看跌或被 avoid 的算比較便宜。</p>`;
   if (t.av.length) h += `<p class="note">注意：${esc(t.n)} 本身被 avoid（${esc(t.av.join("；"))}），換到之後可能不好再換出去。</p>`;
   if (t.o) h += `<p class="note">${esc(t.n)} 後勢 ${sgn(t.o)}${t.o > 0 ? "，值得多付一點" : "，換到後價值可能會掉"}。</p>`;
   if (t.c !== "Vehicle") h += `<p class="note">${esc(t.n)} 是裝飾品，${t.l < 1 ? "之後比車輛難轉手" : "但目前很熱門"}。</p>`;
   if (!T.plans.length) {
-    h += `<p class="note">你的庫存不夠：最多 ${T.maxK} 件（${money(T.maxM)}）也還差 <b>${money(T.need - T.maxM)}</b>。可以先用降級或別的升級湊價值，或換一個便宜一點的目標。</p></div>`;
+    h += `<p class="note">你的庫存不夠：最多 ${T.maxK} 件（${money(T.maxM)}）也還差 <b>${money((T.maxK >= 3 ? T.need3 : T.need) - T.maxM)}</b>。可以先用降級或別的升級湊價值，或換一個便宜一點的目標。</p></div>`;
     return h;
   }
   h += `<div class="cands">${T.cands.map((c, k) => tradeCard(c, k === T.bestIdx ? "★ 最划算" : `方案 ${k + 1}`,
@@ -602,7 +642,7 @@ function render() {
     <div>庫存總價・市場<b class="num">${money(tot.m)}</b><span class="${cls(tot.pct)}">${sgn(tot.pct)}</span> 跟官方比</div>` : "";
   if (!rows.length) { $("#out").innerHTML = h + `<div class="card empty">輸入庫存，或按「載入範例庫存」看看效果。</div>`; return; }
   h += targetHtml();
-  h += `<div class="card"><h2>候選交易</h2><p class="meta">卡片上是「官方價值 → 市場價值」，紅框是被 avoid 的道具。官方 % / 市場 % =（我拿到 − 我給出）÷ 我給出。</p>
+  h += `<div class="card"><h2>候選交易</h2><p class="meta">卡片上是「官方價值 → 市場價值」，紅框是被 avoid 的道具。下面的官方／市場 = 我拿到的總價 − 我給出的總價（+ 是我多拿，− 是我多給）。只列出 CAL 判斷對你是 <b>W・WOULD</b> 的交易；升級最多比合理多拿 ${money(D.settings.close_band ?? D.norms.band)}，太占便宜的對方通常不會接受。</p>
     <div class="cands">${cands.map((c, k) => tradeCard(c, `#${k + 1}`)).join("")
       || `<p class="meta">沒有找到符合行情的組合。可以多輸入幾件庫存，或換另一種交易方式。</p>`}</div></div>`;
   h += `<div class="card ai" id="ai"><h2>請 Claude 挑選並說明</h2>${sampleFn
@@ -637,16 +677,16 @@ async function askClaude() {
   const side = items => items.map(i => `${i.n}${i.d ? "(duped)" : ""} 官方${money(i.v)}/市場${money(i.m)}`).join(" + ");
   const tot = totals(rows);
   const tBlock = !T ? "" : `
-【我想換到】${T.t.n}（${T.t.c}）官方 ${money(T.t.v)}、市場 ${money(T.t.m)}${T.t.av.length ? "｜avoid：" + T.t.av.join("；") : ""}；依行情至少要給出市場價值 ${money(T.need)}
-${T.plans.length ? T.cands.map((c, k) => `方案${k + 1}${k === T.bestIdx ? "（程式判斷最划算）" : ""}：給 ${side(c.give)}｜市場 ${sgn(c.mkt)}｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n")
-  : `庫存不夠，最多 ${T.maxK} 件只有 ${money(T.maxM)}，還差 ${money(T.need - T.maxM)}`}`;
+【我想換到】${T.t.n}（${T.t.c}）官方 ${money(T.t.v)}、市場 ${money(T.t.m)}${T.t.av.length ? "｜avoid：" + T.t.av.join("；") : ""}；依行情，給 2 件至少要給出市場價值 ${money(T.need)}、給 3 件以上至少 ${money(T.need3)}（1 換 1 只要 ${money(T.need1)}）
+${T.plans.length ? T.cands.map((c, k) => `方案${k + 1}${k === T.bestIdx ? "（程式判斷最划算）" : ""}：給 ${side(c.give)}（共 市場 ${money(c.gm)}）｜市場 ${smoney(c.mktD)}｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n")
+  : `庫存不夠，最多 ${T.maxK} 件只有 ${money(T.maxM)}，還差 ${money((T.maxK >= 3 ? T.need3 : T.need) - T.maxM)}`}`;
   const prompt = `你是 Roblox Jailbreak 的交易顧問。以下資料都由程式計算好，請不要自己重新估價或編造數字。
 【資料時間】網頁資料匯出 ${D.generated}；${D.sources.map(s => `${s.name} ${s.time}`).join("；")}；玩家交易截圖 ${D.trade_period[0]} ~ ${D.trade_period[1]} UTC（${D.rated} 筆有明確評價）
 【市場行情】玩家加價用金額算（玩家說 W 的交易中位數，依給出的價值分級）：${normsText()}。市場價值 = 官方價值 ×（1 + Demand、標籤、Discord 玩家評價、投票中建議）
 【我的庫存】總價 官方 ${money(tot.v)}、市場 ${money(tot.m)}（${sgn(tot.pct)}）
 ${rows.map(r => `- ${r.n}（${r.c}${r.d ? "，duped" : ""}）×${r.qty}：官方 ${money(r.v)}，市場 ${money(r.m)}（${sgn(r.a)}：${r.f.map(([l, p]) => `${l} ${sgn(p)}`).join("、")}）${r.av.length ? "｜avoid：" + r.av.join("；") : ""}`).join("\n")}
-【候選交易】（官方% / 市場% 是「我拿到 − 我給出」占給出的比例）
-${cands.map((c, k) => `#${k + 1}［${c.mode}］給：${side(c.give)} → 拿：${side(c.get)}｜官方 ${sgn(c.off)}、市場 ${sgn(c.mkt)}（行情 ${sgn(c.norm)}）｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n") || "（無）"}${tBlock}
+【候選交易】（官方 / 市場 是「我拿到的總價 − 我給出的總價」，+ 是我多拿、− 是我多給）
+${cands.map((c, k) => `#${k + 1}［${c.mode}］給：${side(c.give)}（共 官方 ${money(c.go)}／市場 ${money(c.gm)}）→ 拿：${side(c.get)}（共 官方 ${money(c.ro)}／市場 ${money(c.rm)}）｜官方 ${smoney(c.offD)}、市場 ${smoney(c.mktD)}｜CAL ${c.j.verdict}・${c.j.would.would ? "WOULD" : "WOULDN'T"}（比合理 ${smoney(c.j.diff)}）｜對方接受度 ${c.appeal}｜${c.notes.join("；")}`).join("\n") || "（無）"}${tBlock}
 請用繁體中文回答，分成三段：
 ## 推薦的交易
 ${T ? `先回答要換到 ${T.t.n} 該用哪個方案（寫出方案編號）以及值不值得換；再` : ""}從候選中挑出最推薦的 1~3 筆（寫出編號），說明為什麼對我是 W：後勢、好不好換、有沒有避開 avoid 的道具。
@@ -744,7 +784,7 @@ function evJudge() {
   // 雙方比對（金額）：每件道具 = 官方價值 ± 它自己的加減項（搶手、avoid、obtainable 半價…）＝ 市場價值；
   // 再加上交易形態的行情（W／L 分界點，依給出的官方價值分級）：升級要 OP、降級多拿、件數相同約等值
   const key = shape === "升級" ? "up" : shape === "降級" ? "down" : "same";
-  const nf = normFor(key, gv);
+  const nf = normFor(key, gv, Math.abs(gn - rn));   // 行情依兩邊差幾件乘倍數
   const normAmt = key === "up" ? -nf.amt : key === "down" ? (giveAvoid ? 0 : nf.amt) : nf.amt;
   const fair = gm + normAmt, diff = rm - fair, band = D.norms.band;
   // 各道具的加減項（市場價值 − 官方價值），列給使用者看
