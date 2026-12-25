@@ -109,6 +109,7 @@ transition:transform .45s cubic-bezier(.28,.11,.32,1)}
 .c.bad{border-color:var(--ruby);box-shadow:0 0 0 1px var(--ruby)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;color:var(--mute)}
 .stats b{display:block;font-size:28px;line-height:1.05;font-weight:300;color:var(--ink)}
+.stats small{display:block;margin-top:4px;font-size:11px}
 .up{color:var(--primary)!important}.down{color:var(--ruby)!important}
 .trade ul{margin:0;padding-left:1.1em;font-size:14px;color:var(--ink2)}
 .trade.best{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary),var(--sh2)}
@@ -414,7 +415,8 @@ function giveCombos(units, maxK) {
 
 // 行情（金額，依給出的價值分級）：玩家加價是用金額算的（500K～1M 為單位），不是 %
 function normFor(shape, giveValue) {
-  const t = D.norms.tiers.find(x => giveValue >= x.lo && (x.hi == null || giveValue < x.hi)) || D.norms.tiers[0];
+  // 上限含、下限不含：剛好 5M 算「5M 以下」（和 trade_advisor.NORM_TIER_UPPER 相同）
+  const t = D.norms.tiers.find(x => giveValue > x.lo && (x.hi == null || giveValue <= x.hi)) || D.norms.tiers[0];
   return {amt: t[shape], n: t[shape + "_n"], label: t.label};
 }
 const sameText = x => x > 0 ? `拿到要多 ${money(x)}` : x < 0 ? `可以少拿 ${money(-x)}` : "等值";
@@ -885,7 +887,8 @@ function evRender() {
     <div class="verdict v${J.verdict}"><small>程式依行情判斷</small><b class="num">${J.verdict}</b><span>${vName[J.verdict]}${J.close ? "（差很少）" : ""}</span>
       <span><b style="font-size:20px">${J.would.would ? "WOULD" : "WOULDN'T"}</b></span></div>
     <div class="stats evstats"><span>官方<b class="num ${cls(J.off)}">${sgn(J.off)}</b></span><span>市場<b class="num ${cls(J.mkt)}">${sgn(J.mkt)}</b></span>
-      <span>比行情<b class="num ${cls(J.diff)}">${J.diff >= 0 ? "+" : "−"}${money(Math.abs(J.diff))}</b></span></div></div>
+      <span>比合理多／少拿<b class="num ${cls(J.diff)}">${J.diff >= 0 ? "+" : "−"}${money(Math.abs(J.diff))}</b>
+        <small class="meta">${J.key === "up" ? `升級一般要多給 ${money(-J.norm)}` : J.key === "down" ? (J.giveAvoid ? "給 avoid 降級：等值算合理" : `降級一般多拿 ${money(J.norm)}`) : `件數相同：${sameText(J.norm)}`}</small></span></div></div>
     <div class="evcalc">
       <p class="evbottom">${J.verdict === "L" ? `⚠️ 要合理的話，<b>對方還要再加約 ${money(-J.diff)}</b>（或你少給 ${money(-J.diff)}）。`
         : `👍 對你有利：比合理多拿約 <b>${money(J.diff)}</b>。對方可能會要求你補一點才肯換。`}${J.close ? `差距在 ${money(D.settings.close_band ?? J.band)} 以內，算「差很少」，多談一點就可能反過來。` : ""}</p>
@@ -934,7 +937,7 @@ function evFacts(J, sim) {
 ${EV.give.map(line).join("\n")}
 【我拿到】官方 ${money(J.rv)}、市場 ${money(J.rm)}，${J.rn} 件
 ${EV.get.map(line).join("\n")}
-【程式判斷】${J.shape}交易；合理拿到市場價值 ${money(J.fair)}，實際 ${money(J.rm)}（比行情${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}，只判 W／L，差距 ${money(D.settings.close_band ?? J.band)} 以內算差很少）→ ${J.verdict}${J.close ? "（差很少）" : ""}・${J.would.would ? "WOULD" : "WOULDN'T"}（${J.would.why}${J.would.unless ? "；" + J.would.unless : ""}）；官方 ${sgn(J.off)}、市場 ${sgn(J.mkt)}；拿到的道具好換程度 ${appealText(J.recvAppeal)}
+【程式判斷】${J.shape}交易；合理拿到市場價值 ${money(J.fair)}，實際 ${money(J.rm)}（比合理${J.diff >= 0 ? "多" : "少"} ${money(Math.abs(J.diff))}，只判 W／L，差距 ${money(D.settings.close_band ?? J.band)} 以內算差很少）→ ${J.verdict}${J.close ? "（差很少）" : ""}・${J.would.would ? "WOULD" : "WOULDN'T"}（${J.would.why}${J.would.unless ? "；" + J.would.unless : ""}）；官方 ${sgn(J.off)}、市場 ${sgn(J.mkt)}；拿到的道具好換程度 ${appealText(J.recvAppeal)}
 ${J.flags.length ? "【注意事項】" + J.flags.join("；") : ""}
 ${J.would.notes.length ? "【不好換出去的道具】" + J.would.notes.join("；") : ""}
 【類似的 Discord 交易】（發文者給出 → 拿到｜官方算賺賠｜玩家評價）
