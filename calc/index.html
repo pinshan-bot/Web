@@ -262,7 +262,7 @@ transform:scale(.98);transition-duration:var(--t-press)}
 <header><div class="mesh" aria-hidden="true"><div class="skew"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i><i class="b6"></i></div></div>
   <div class="wrap">
     <div>
-      <nav class="sitenav" id="sitenav" hidden aria-label="網站導覽"><a href="../">首頁</a><a href="../report/">REPORT</a><a href="./" aria-current="page">CALC</a></nav>
+      <nav class="sitenav" id="sitenav" hidden aria-label="網站導覽"><a href="../">首頁</a><a href="../report/">REPORT</a><a href="./" aria-current="page">CALC</a><a href="../code/">CODE</a></nav>
       <script>if (/github\.io$/.test(location.hostname) || /[?&]site\b/.test(location.search)) document.getElementById("sitenav").hidden = false;</script>
       <h1>交易計算機</h1>
       <p>輸入庫存，依目前的市場找出對你是 W 的升級或降級：看 Demand、官方標籤、Discord 玩家實際出價、投票中的建議，並避開被 avoid 的道具。</p>
@@ -1321,6 +1321,8 @@ if (window.claude && claude.use) claude.use("sample").then(async s => {
       document.documentElement.classList.add("mo-leaving");
       setTimeout(() => { location.href = a.href; }, 260);
     });
+    // 按「上一頁」回來時，瀏覽器會還原換頁前的畫面（膠囊還停在剛剛點的那頁）：放回目前這一頁
+    addEventListener("pageshow", e => { if (e.persisted) place(cur, null, false); });
   });
   // 從上一頁「返回」時，瀏覽器可能直接還原淡出後的畫面：把它恢復
   addEventListener("pageshow", e => { if (e.persisted) document.documentElement.classList.remove("mo-leaving"); });
